@@ -331,6 +331,138 @@ pub fn ray_floor_hit(origin: Vec3, direction: Vec3) -> Option<Vec3> {
     Some(Vec3::new(p.x, 0.0, p.z))
 }
 
+/// Kind of clearance measurement drawn while dragging furniture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GuideKind {
+    Wall,
+    Furniture,
+}
+
+/// World XZ segment from a furniture edge to a wall or peer edge.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GuideSegment {
+    pub a: Vec2,
+    pub b: Vec2,
+    pub distance_m: f32,
+    pub kind: GuideKind,
+}
+
+/// Max gap (m) shown for furniture-to-furniture guides.
+pub const FURNITURE_GUIDE_MAX_GAP: f32 = 2.0;
+
+/// Build translucent measurement guides from a furniture footprint to room walls
+/// and nearby peers. Footprint is yaw-aware via [`furniture_floor_aabb`].
+pub fn measurement_guides(
+    instance: &FurnitureInstance,
+    room: &Room,
+    others: &[FurnitureInstance],
+) -> Vec<GuideSegment> {
+    let mut out = Vec::new();
+    let foot = furniture_floor_aabb(instance);
+    let inner = room_inner_aabb(room);
+    let mid_x = (foot.min.x + foot.max.x) * 0.5;
+    let mid_z = (foot.min.y + foot.max.y) * 0.5;
+
+    // West wall (inner min.x)
+    let gap_w = (foot.min.x - inner.min.x).max(0.0);
+    out.push(GuideSegment {
+        a: Vec2::new(foot.min.x, mid_z),
+        b: Vec2::new(inner.min.x, mid_z),
+        distance_m: gap_w,
+        kind: GuideKind::Wall,
+    });
+    // East wall
+    let gap_e = (inner.max.x - foot.max.x).max(0.0);
+    out.push(GuideSegment {
+        a: Vec2::new(foot.max.x, mid_z),
+        b: Vec2::new(inner.max.x, mid_z),
+        distance_m: gap_e,
+        kind: GuideKind::Wall,
+    });
+    // South wall (inner min.y = z)
+    let gap_s = (foot.min.y - inner.min.y).max(0.0);
+    out.push(GuideSegment {
+        a: Vec2::new(mid_x, foot.min.y),
+        b: Vec2::new(mid_x, inner.min.y),
+        distance_m: gap_s,
+        kind: GuideKind::Wall,
+    });
+    // North wall
+    let gap_n = (inner.max.y - foot.max.y).max(0.0);
+    out.push(GuideSegment {
+        a: Vec2::new(mid_x, foot.max.y),
+        b: Vec2::new(mid_x, inner.max.y),
+        distance_m: gap_n,
+        kind: GuideKind::Wall,
+    });
+
+    // Best furniture gap on X and on Z among peers that face this piece.
+    let mut best_x: Option<(f32, GuideSegment)> = None;
+    let mut best_z: Option<(f32, GuideSegment)> = None;
+
+    for other in others {
+        if other.id == instance.id {
+            continue;
+        }
+        let o = furniture_floor_aabb(other);
+        // X-axis gap: pieces must overlap on Z (facing left/right).
+        let z_overlap = foot.min.y < o.max.y && foot.max.y > o.min.y;
+        if z_overlap {
+            let (gap, a_x, b_x) = if o.max.x <= foot.min.x {
+                (foot.min.x - o.max.x, foot.min.x, o.max.x)
+            } else if foot.max.x <= o.min.x {
+                (o.min.x - foot.max.x, foot.max.x, o.min.x)
+            } else {
+                (f32::INFINITY, 0.0, 0.0)
+            };
+            if gap.is_finite() && gap <= FURNITURE_GUIDE_MAX_GAP {
+                let z = ((foot.min.y.max(o.min.y)) + (foot.max.y.min(o.max.y))) * 0.5;
+                let seg = GuideSegment {
+                    a: Vec2::new(a_x, z),
+                    b: Vec2::new(b_x, z),
+                    distance_m: gap.max(0.0),
+                    kind: GuideKind::Furniture,
+                };
+                if best_x.map(|(g, _)| gap < g).unwrap_or(true) {
+                    best_x = Some((gap, seg));
+                }
+            }
+        }
+        // Z-axis gap: pieces must overlap on X (facing south/north).
+        let x_overlap = foot.min.x < o.max.x && foot.max.x > o.min.x;
+        if x_overlap {
+            let (gap, a_z, b_z) = if o.max.y <= foot.min.y {
+                (foot.min.y - o.max.y, foot.min.y, o.max.y)
+            } else if foot.max.y <= o.min.y {
+                (o.min.y - foot.max.y, foot.max.y, o.min.y)
+            } else {
+                (f32::INFINITY, 0.0, 0.0)
+            };
+            if gap.is_finite() && gap <= FURNITURE_GUIDE_MAX_GAP {
+                let x = ((foot.min.x.max(o.min.x)) + (foot.max.x.min(o.max.x))) * 0.5;
+                let seg = GuideSegment {
+                    a: Vec2::new(x, a_z),
+                    b: Vec2::new(x, b_z),
+                    distance_m: gap.max(0.0),
+                    kind: GuideKind::Furniture,
+                };
+                if best_z.map(|(g, _)| gap < g).unwrap_or(true) {
+                    best_z = Some((gap, seg));
+                }
+            }
+        }
+    }
+
+    if let Some((_, seg)) = best_x {
+        out.push(seg);
+    }
+    if let Some((_, seg)) = best_z {
+        out.push(seg);
+    }
+
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -418,6 +550,62 @@ mod tests {
             "expected x≈1.0, got {} (A aabb={:?})",
             snapped.x,
             furniture_floor_aabb(&a)
+        );
+    }
+
+    #[test]
+    fn wall_guides_near_south_wall() {
+        // Room 4×4 at origin, wall_thickness 0.15 → inner half = 1.85.
+        let room = Room::new(ProjectId::new(), "Guide").with_dimensions(4.0, 4.0, 2.7);
+        let sofa = FurnitureInstance::new(
+            "sofa".into(),
+            room.id,
+            Vec3::new(2.0, 0.8, 0.8),
+            Vec3::new(0.0, 0.0, -1.0),
+        );
+        let guides = measurement_guides(&sofa, &room, &[]);
+        let walls: Vec<_> = guides
+            .iter()
+            .filter(|g| g.kind == GuideKind::Wall)
+            .collect();
+        assert_eq!(walls.len(), 4);
+        let south = walls
+            .iter()
+            .find(|g| (g.a.y - g.b.y).abs() > 1e-4 && g.b.y < g.a.y)
+            .expect("south wall guide");
+        // Footprint z: center -0.4 half → [-1.4, -0.6]; inner min z = -1.85 → gap 0.45
+        assert!(
+            (south.distance_m - 0.45).abs() < 0.02,
+            "south gap expected ~0.45, got {}",
+            south.distance_m
+        );
+    }
+
+    #[test]
+    fn furniture_guide_between_peers() {
+        let room = Room::new(ProjectId::new(), "Guide").with_dimensions(6.0, 6.0, 2.7);
+        let a = FurnitureInstance::new(
+            "sofa".into(),
+            room.id,
+            Vec3::new(1.0, 0.8, 1.0),
+            Vec3::new(-1.0, 0.0, 0.0),
+        );
+        let b = FurnitureInstance::new(
+            "table".into(),
+            room.id,
+            Vec3::new(1.0, 0.8, 1.0),
+            Vec3::new(1.0, 0.0, 0.0),
+        );
+        // A x∈[-1.5,-0.5], B x∈[0.5,1.5] → gap 1.0 on X with Z overlap.
+        let guides = measurement_guides(&a, &room, std::slice::from_ref(&b));
+        let furniture: Vec<_> = guides
+            .iter()
+            .filter(|g| g.kind == GuideKind::Furniture)
+            .collect();
+        assert!(
+            furniture.iter().any(|g| (g.distance_m - 1.0).abs() < 1e-3),
+            "expected 1.0 m furniture gap, got {:?}",
+            furniture
         );
     }
 }

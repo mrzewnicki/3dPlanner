@@ -25,6 +25,8 @@ pub struct WorkflowState {
     pub show_ceilings: bool,
     /// Layout: unlit blueprint look without textures (cleared when leaving Layout).
     pub blueprint: bool,
+    /// Layout: semi-transparent room names drawn on each floor.
+    pub show_room_labels: bool,
 }
 
 impl Default for WorkflowState {
@@ -36,6 +38,7 @@ impl Default for WorkflowState {
             has_layout_draft: true,
             show_ceilings: false,
             blueprint: false,
+            show_room_labels: false,
         }
     }
 }
@@ -44,6 +47,11 @@ impl WorkflowState {
     /// Blueprint is only active while Layout is open and the toggle is on.
     pub fn blueprint_active(&self) -> bool {
         self.stage == WorkflowStage::Layout && self.blueprint
+    }
+
+    /// Floor name labels are only drawn in Layout when the toggle is on.
+    pub fn room_labels_active(&self) -> bool {
+        self.stage == WorkflowStage::Layout && self.show_room_labels
     }
 
     fn clear_blueprint(&mut self, workspace: &mut Workspace) {

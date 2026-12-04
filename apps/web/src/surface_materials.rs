@@ -1,8 +1,12 @@
 //! Surface finish presets and Bevy material helpers for Decorate.
 
 use bevy::asset::RenderAssetUsages;
-use bevy::image::{CompressedImageFormats, ImageSampler, ImageType};
+use bevy::image::{
+    CompressedImageFormats, ImageAddressMode, ImageSampler, ImageSamplerDescriptor, ImageType,
+};
+use bevy::math::Affine2;
 use bevy::prelude::*;
+use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use domain::{SurfaceFinish, SurfaceKind, WallSide};
 use geometry::WallFace;
 
@@ -15,6 +19,9 @@ pub const TEXTURE_PRESETS: &[(&str, &str)] = &[
     ("tile", "Tile"),
     ("concrete", "Concrete"),
 ];
+
+/// Cache key prefix for generated preset albedo maps.
+pub const PRESET_TEXTURE_PREFIX: &str = "__preset:";
 
 pub const CLEAR_COLOR_NORMAL: Color = Color::srgb(0.10, 0.11, 0.13);
 /// Classic Prussian / navy blueprint paper (#102B50).
@@ -33,6 +40,10 @@ pub fn wall_side_to_kind(side: WallSide) -> SurfaceKind {
     SurfaceKind::Wall(side)
 }
 
+pub fn preset_texture_key(preset: &str) -> String {
+    format!("{PRESET_TEXTURE_PREFIX}{preset}")
+}
+
 fn preset_params(preset: Option<&str>) -> (f32, f32, f32) {
     // roughness, metallic, reflectance
     match preset {
@@ -42,6 +53,96 @@ fn preset_params(preset: Option<&str>) -> (f32, f32, f32) {
         Some("plaster") => (0.85, 0.0, 0.18),
         Some("paint") | _ => (0.78, 0.0, 0.2),
     }
+}
+
+/// Repeats per world-meter (mesh UVs are in meters).
+fn preset_uv_tiles_per_meter(preset: Option<&str>) -> f32 {
+    match preset {
+        Some("wood") => 0.55,
+        Some("tile") => 2.2,
+        Some("concrete") => 0.7,
+        Some("plaster") => 1.2,
+        Some("paint") => 1.5,
+        _ => 1.0,
+    }
+}
+
+fn repeating_linear_sampler() -> ImageSampler {
+    ImageSampler::Descriptor(ImageSamplerDescriptor {
+        address_mode_u: ImageAddressMode::Repeat,
+        address_mode_v: ImageAddressMode::Repeat,
+        address_mode_w: ImageAddressMode::Repeat,
+        ..ImageSamplerDescriptor::linear()
+    })
+}
+
+fn hash2(x: u32, y: u32) -> f32 {
+    let mut n = x
+        .wrapping_mul(374761393)
+        .wrapping_add(y.wrapping_mul(668265263));
+    n = (n ^ (n >> 13)).wrapping_mul(1274126177);
+    (n & 0xffff) as f32 / 65535.0
+}
+
+/// Procedural albedo for built-in presets (white-ish so finish color tints via `base_color`).
+pub fn generate_preset_image(preset: &str) -> Image {
+    const N: u32 = 128;
+    let mut data = vec![0u8; (N * N * 4) as usize];
+    for y in 0..N {
+        for x in 0..N {
+            let fx = x as f32 / N as f32;
+            let fy = y as f32 / N as f32;
+            let n = hash2(x, y);
+            let (r, g, b) = match preset {
+                "wood" => {
+                    let grain = ((fy * 18.0 + (fx * 3.0).sin() * 0.35).fract() - 0.5).abs();
+                    let ring = ((fy * 6.0).sin() * 0.5 + 0.5) * 0.12;
+                    let v = 0.78 + grain * 0.28 + ring + (n - 0.5) * 0.06;
+                    let v = v.clamp(0.45, 1.0);
+                    (v, v * 0.82, v * 0.55)
+                }
+                "tile" => {
+                    let gx = (fx * 4.0).fract();
+                    let gy = (fy * 4.0).fract();
+                    let grout = (gx < 0.08 || gy < 0.08) as u8 as f32;
+                    let v = 0.92 - grout * 0.45 + (n - 0.5) * 0.04;
+                    (v, v, v * 0.98)
+                }
+                "concrete" => {
+                    let v = 0.72 + (n - 0.5) * 0.22 + ((fx * 11.0).sin() * (fy * 9.0).cos()) * 0.04;
+                    let v = v.clamp(0.4, 0.95);
+                    (v, v, v * 0.98)
+                }
+                "plaster" => {
+                    let v = 0.9 + (n - 0.5) * 0.08;
+                    (v, v, v * 0.99)
+                }
+                // paint / default: soft noise so preset changes are visible
+                _ => {
+                    let v = 0.94 + (n - 0.5) * 0.05;
+                    (v, v, v)
+                }
+            };
+            let i = ((y * N + x) * 4) as usize;
+            data[i] = (r.clamp(0.0, 1.0) * 255.0) as u8;
+            data[i + 1] = (g.clamp(0.0, 1.0) * 255.0) as u8;
+            data[i + 2] = (b.clamp(0.0, 1.0) * 255.0) as u8;
+            data[i + 3] = 255;
+        }
+    }
+    let mut image = Image::new(
+        Extent3d {
+            width: N,
+            height: N,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        data,
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::default(),
+    );
+    image.sampler = repeating_linear_sampler();
+    image
 }
 
 /// Translucent cyan fills on Prussian blue — no textures / PBR.
@@ -87,7 +188,8 @@ pub fn finish_to_material(
         return blueprint_surface_material(kind, highlighted);
     }
 
-    let (roughness, metallic, reflectance) = preset_params(finish.texture_preset.as_deref());
+    let preset = finish.texture_preset.as_deref();
+    let (roughness, metallic, reflectance) = preset_params(preset);
     let mut color = Color::srgb(finish.color[0], finish.color[1], finish.color[2]);
     if highlighted {
         color = Color::srgb(
@@ -97,12 +199,23 @@ pub fn finish_to_material(
         );
     }
 
-    let base_color_texture = finish
-        .texture_asset_id
-        .as_ref()
-        .and_then(|id| texture_handles.get(id))
-        .cloned()
-        .filter(|h| textures.get(h).is_some());
+    // Custom upload wins; otherwise use generated preset albedo when a preset is set.
+    let (base_color_texture, uv_tiles) = if let Some(id) = finish.texture_asset_id.as_ref() {
+        let handle = texture_handles
+            .get(id)
+            .cloned()
+            .filter(|h| textures.get(h).is_some());
+        (handle, 1.0)
+    } else if let Some(p) = preset {
+        let key = preset_texture_key(p);
+        let handle = texture_handles
+            .get(&key)
+            .cloned()
+            .filter(|h| textures.get(h).is_some());
+        (handle, preset_uv_tiles_per_meter(preset))
+    } else {
+        (None, 1.0)
+    };
 
     StandardMaterial {
         base_color: color,
@@ -117,6 +230,7 @@ pub fn finish_to_material(
         },
         cull_mode: None,
         double_sided: true,
+        uv_transform: Affine2::from_scale(Vec2::splat(uv_tiles)),
         ..default()
     }
 }
@@ -221,13 +335,16 @@ pub fn decode_texture_image(tex: &TextureBytes) -> Option<Image> {
     } else {
         ImageType::Extension("png")
     };
-    Image::from_buffer(
+    // Mesh UVs are in meters — repeat so textures tile across walls/floors.
+    let mut image = Image::from_buffer(
         &tex.data,
         image_type,
         CompressedImageFormats::NONE,
         true,
-        ImageSampler::linear(),
+        repeating_linear_sampler(),
         RenderAssetUsages::default(),
     )
-    .ok()
+    .ok()?;
+    image.sampler = repeating_linear_sampler();
+    Some(image)
 }

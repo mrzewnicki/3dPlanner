@@ -43,6 +43,11 @@ pub enum EditCommand {
         from: (f32, f32, f32),
         to: (f32, f32, f32),
     },
+    SetRoomName {
+        room_id: RoomId,
+        from: String,
+        to: String,
+    },
     AddOpening {
         room_id: RoomId,
         opening: Opening,
@@ -93,6 +98,11 @@ impl EditCommand {
             Self::CreateRoom { room } => Self::DeleteRoom { room },
             Self::DeleteRoom { room } => Self::CreateRoom { room },
             Self::SetRoomDimensions { room_id, from, to } => Self::SetRoomDimensions {
+                room_id,
+                from: to,
+                to: from,
+            },
+            Self::SetRoomName { room_id, from, to } => Self::SetRoomName {
                 room_id,
                 from: to,
                 to: from,
@@ -190,6 +200,17 @@ impl CommandHistory {
                 EditCommand::SetRoomDimensions { room_id, to, .. },
             ) if last_id == room_id => {
                 *last_to = *to;
+                true
+            }
+            (
+                EditCommand::SetRoomName {
+                    room_id: last_id,
+                    to: last_to,
+                    ..
+                },
+                EditCommand::SetRoomName { room_id, to, .. },
+            ) if last_id == room_id => {
+                *last_to = to.clone();
                 true
             }
             (

@@ -1,7 +1,9 @@
 mod ai_client;
 mod blueprint_overlay;
 mod camera;
+mod furnish_guides;
 mod furniture_render;
+mod measurement_draw;
 mod mesh_convert;
 mod picking;
 mod project_io;
@@ -16,13 +18,19 @@ use ai_client::{AiUiState, poll_jobs};
 use bevy::prelude::*;
 use bevy_egui::EguiPlugin;
 use bevy_egui::input::egui_wants_any_pointer_input;
-use blueprint_overlay::{draw_blueprint_labels, draw_blueprint_overlay};
+use blueprint_overlay::{
+    draw_blueprint_labels, draw_blueprint_overlay, draw_room_floor_labels,
+};
 use camera::{OrbitCamera, fit_camera_to_layout, orbit_camera, sync_view_mode};
+use furnish_guides::{draw_furnish_guide_labels, draw_furnish_measurement_guides};
 use furniture_render::{
     setup_furniture_materials, sync_furniture_materials, sync_furniture_meshes,
     sync_furniture_transforms,
 };
-use picking::{DragSession, draw_selection_gizmos, handle_editor_shortcuts, handle_pick_and_drag};
+use picking::{
+    DragSession, NudgeGuideSession, draw_selection_gizmos, handle_editor_shortcuts,
+    handle_pick_and_drag,
+};
 use project_io::{PersistState, autosave_system, load_autosave_on_startup};
 use room_render::{
     setup_room_materials, sync_blueprint_presentation, sync_ceiling_visibility, sync_room_geometry,
@@ -53,6 +61,7 @@ fn main() {
         .add_plugins(EguiPlugin::default())
         .init_resource::<Workspace>()
         .init_resource::<DragSession>()
+        .init_resource::<NudgeGuideSession>()
         .init_resource::<PersistState>()
         .init_resource::<WorkflowState>()
         .insert_resource(AiUiState::new())
@@ -90,6 +99,7 @@ fn main() {
                 orbit_camera.run_if(not(egui_wants_any_pointer_input)),
                 draw_blueprint_overlay,
                 draw_selection_gizmos,
+                draw_furnish_measurement_guides,
                 autosave_system,
                 ai_poll_system,
             )
@@ -97,7 +107,13 @@ fn main() {
         )
         .add_systems(
             bevy_egui::EguiPrimaryContextPass,
-            (ui_shell_system, draw_blueprint_labels).chain(),
+            (
+                ui_shell_system,
+                draw_blueprint_labels,
+                draw_room_floor_labels,
+                draw_furnish_guide_labels,
+            )
+                .chain(),
         )
         .run();
 }

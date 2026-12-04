@@ -1,6 +1,8 @@
 //! Mouse picking, multi-select, floor-plane drag, Escape / shortcuts.
 //! Decorate stage picks architectural surfaces instead of furniture.
 
+use bevy::input::ButtonState;
+use bevy::input::keyboard::KeyboardInput;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use collision::{furniture_floor_aabb, ray_floor_hit};
@@ -22,9 +24,29 @@ pub struct DragSession {
     pub starts: Vec<(EntityId, glam::Vec3)>,
 }
 
+/// Keeps measurement guides visible briefly after arrow-key nudges.
+#[derive(Resource, Default)]
+pub struct NudgeGuideSession {
+    /// Elapsed seconds until which guides stay on (`0` = inactive).
+    pub until_secs: f64,
+}
+
+impl NudgeGuideSession {
+    pub fn pulse(&mut self, now_secs: f64) {
+        self.until_secs = now_secs + 1.0;
+    }
+
+    pub fn active(&self, now_secs: f64) -> bool {
+        self.until_secs > 0.0 && now_secs < self.until_secs
+    }
+}
+
 pub fn handle_editor_shortcuts(
     keys: Res<ButtonInput<KeyCode>>,
+    mut key_events: MessageReader<KeyboardInput>,
     mut workspace: ResMut<Workspace>,
+    mut nudge_guides: ResMut<NudgeGuideSession>,
+    time: Res<Time>,
     workflow: Res<WorkflowState>,
 ) {
     let ctrl = keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
@@ -64,6 +86,39 @@ pub fn handle_editor_shortcuts(
     }
     if keys.just_pressed(KeyCode::KeyV) {
         workspace.toggle_view_mode();
+    }
+
+    // Arrow nudge (includes OS key-repeat). Shift = finer step.
+    let mut steps_x = 0_i32;
+    let mut steps_z = 0_i32;
+    for ev in key_events.read() {
+        if workflow.stage != WorkflowStage::Furnish || ctrl {
+            continue;
+        }
+        if ev.state != ButtonState::Pressed {
+            continue;
+        }
+        match ev.key_code {
+            KeyCode::ArrowLeft => steps_x -= 1,
+            KeyCode::ArrowRight => steps_x += 1,
+            KeyCode::ArrowUp => steps_z -= 1,
+            KeyCode::ArrowDown => steps_z += 1,
+            _ => {}
+        }
+    }
+    if steps_x != 0 || steps_z != 0 {
+        let grid = workspace.editor.snap.grid_size.max(0.01);
+        let step = if shift {
+            (grid * 0.25).max(0.01)
+        } else {
+            grid
+        };
+        let had_selection = workspace.editor.selected_furniture.is_some()
+            || !workspace.editor.selection.is_empty();
+        workspace.nudge_selected_furniture(steps_x as f32 * step, steps_z as f32 * step);
+        if had_selection {
+            nudge_guides.pulse(time.elapsed_secs_f64());
+        }
     }
 }
 

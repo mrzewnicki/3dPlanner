@@ -14,6 +14,9 @@ pub struct SnapSettings {
     /// Max distance (m) to pull toward another piece's edge.
     #[serde(default = "default_align_distance")]
     pub furniture_align_distance: f32,
+    /// Show translucent distance guides while dragging furniture.
+    #[serde(default = "default_true")]
+    pub show_guides: bool,
 }
 
 fn default_true() -> bool {
@@ -33,6 +36,7 @@ impl Default for SnapSettings {
             wall_snap_distance: 0.2,
             furniture_align: true,
             furniture_align_distance: 0.15,
+            show_guides: true,
         }
     }
 }

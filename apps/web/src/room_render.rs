@@ -14,8 +14,9 @@ use crate::MainCamera;
 use crate::camera::OrbitCamera;
 use crate::mesh_convert::mesh_data_to_bevy;
 use crate::surface_materials::{
-    CLEAR_COLOR_BLUEPRINT, CLEAR_COLOR_NORMAL, SharedRoomMaterialKind, decode_texture_image,
-    finish_to_material, wall_face_to_side, wall_side_to_kind, write_shared_room_material,
+    CLEAR_COLOR_BLUEPRINT, CLEAR_COLOR_NORMAL, SharedRoomMaterialKind, TEXTURE_PRESETS,
+    decode_texture_image, finish_to_material, generate_preset_image, preset_texture_key,
+    wall_face_to_side, wall_side_to_kind, write_shared_room_material,
 };
 use crate::workflow::{WorkflowStage, WorkflowState};
 use crate::workspace::Workspace;
@@ -211,8 +212,11 @@ fn ensure_texture_handles(
     cache: &mut TextureHandleCache,
     images: &mut Assets<Image>,
 ) {
-    // Drop handles for removed textures
-    cache.handles.retain(|id, _| workspace.textures.contains_key(id));
+    // Keep uploaded textures + generated presets; drop orphan uploads only.
+    cache.handles.retain(|id, _| {
+        id.starts_with(crate::surface_materials::PRESET_TEXTURE_PREFIX)
+            || workspace.textures.contains_key(id)
+    });
     for (id, tex) in &workspace.textures {
         if cache.handles.contains_key(id) {
             continue;
@@ -220,6 +224,15 @@ fn ensure_texture_handles(
         if let Some(image) = decode_texture_image(tex) {
             cache.handles.insert(id.clone(), images.add(image));
         }
+    }
+    for (preset, _) in TEXTURE_PRESETS {
+        let key = preset_texture_key(preset);
+        if cache.handles.contains_key(&key) {
+            continue;
+        }
+        cache
+            .handles
+            .insert(key, images.add(generate_preset_image(preset)));
     }
 }
 

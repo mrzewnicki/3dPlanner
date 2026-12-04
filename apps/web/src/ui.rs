@@ -246,6 +246,10 @@ pub fn ui_shell_system(
                     {
                         workspace.mark_visual_style_dirty();
                     }
+                    ui.checkbox(&mut workflow.show_room_labels, "Room names on floor")
+                        .on_hover_text(
+                            "Semi-transparent room names centered on each floor",
+                        );
                     ui.checkbox(&mut workspace.editor.wall_cutaway, "Wall cutaway (3D)")
                         .on_hover_text(
                             "Hides the south wall in perspective so the interior is visible",
@@ -266,7 +270,7 @@ pub fn ui_shell_system(
                         furniture_inspector(ui, &mut workspace);
                     } else {
                         ui.weak("Select furniture in the viewport or list.");
-                        ui.weak("Tip: LMB pick · Shift+LMB multi · Q/E rotate.");
+                        ui.weak("Tip: LMB pick · Shift+LMB multi · Q/E rotate · Arrows move.");
                     }
 
                     ui.separator();
@@ -564,6 +568,27 @@ fn layout_stage_panel(
         }
         if let Some(id) = pick {
             workspace.select_room(id);
+        }
+
+        let mut selected_name = workspace
+            .editor
+            .selected_room
+            .and_then(|id| workspace.rooms.iter().find(|r| r.id == id))
+            .map(|r| r.name.clone());
+        if let Some(ref mut name) = selected_name {
+            ui.horizontal(|ui| {
+                ui.label("Name");
+                if ui
+                    .add(
+                        egui::TextEdit::singleline(name)
+                            .desired_width(160.0)
+                            .hint_text("Room name"),
+                    )
+                    .changed()
+                {
+                    workspace.set_selected_name(name.clone());
+                }
+            });
         }
     }
 
@@ -1069,6 +1094,10 @@ fn snap_panel(ui: &mut Ui, workspace: &mut Workspace) {
         )
         .text("Align pull (m)"),
     );
+    ui.checkbox(
+        &mut workspace.editor.snap.show_guides,
+        "Measurement guides",
+    );
 }
 
 fn room_inspector(ui: &mut Ui, workspace: &mut Workspace) {
@@ -1092,9 +1121,19 @@ fn room_inspector(ui: &mut Ui, workspace: &mut Workspace) {
 
     ui.label("Room");
     ui.label(format!("ID: {room_id}"));
-    if ui.text_edit_singleline(&mut name).changed() {
-        workspace.set_selected_name(name);
-    }
+    ui.horizontal(|ui| {
+        ui.label("Name");
+        if ui
+            .add(
+                egui::TextEdit::singleline(&mut name)
+                    .desired_width(160.0)
+                    .hint_text("Room name"),
+            )
+            .changed()
+        {
+            workspace.set_selected_name(name);
+        }
+    });
 
     ui.separator();
     ui.label("Dimensions (meters)");

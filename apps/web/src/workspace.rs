@@ -153,25 +153,25 @@ impl Workspace {
         let mut p = Vec2::new(x, z);
         if self.editor.snap.enabled {
             p = snap_to_grid(p, self.editor.snap.grid_size);
-            if self.editor.snap.wall_snap {
-                if let Some(room) = self.selected_room() {
-                    p = snap_to_walls(
-                        p,
-                        Vec2::new(half_w, half_d),
-                        room,
-                        self.editor.snap.wall_snap_distance,
-                    );
-                }
-            }
-            if self.editor.snap.furniture_align {
-                p = snap_to_furniture_align(
+        }
+        if self.editor.snap.wall_snap {
+            if let Some(room) = self.selected_room() {
+                p = snap_to_walls(
                     p,
                     Vec2::new(half_w, half_d),
-                    exclude,
-                    &self.furniture,
-                    self.editor.snap.furniture_align_distance,
+                    room,
+                    self.editor.snap.wall_snap_distance,
                 );
             }
+        }
+        if self.editor.snap.furniture_align {
+            p = snap_to_furniture_align(
+                p,
+                Vec2::new(half_w, half_d),
+                exclude,
+                &self.furniture,
+                self.editor.snap.furniture_align_distance,
+            );
         }
         (p.x, p.y)
     }
@@ -245,6 +245,11 @@ impl Workspace {
                     let _ = room.set_dimensions(to.0, to.1, to.2);
                     self.plan_solids = None;
                     self.mark_geometry_dirty();
+                }
+            }
+            EditCommand::SetRoomName { room_id, to, .. } => {
+                if let Some(room) = self.rooms.iter_mut().find(|r| r.id == room_id) {
+                    room.set_name(to);
                 }
             }
             EditCommand::AddOpening { room_id, opening } => {
@@ -540,10 +545,18 @@ impl Workspace {
         let Some(id) = self.editor.selected_room else {
             return;
         };
-        if let Some(room) = self.rooms.iter_mut().find(|r| r.id == id) {
-            room.set_name(name);
-            self.dirty = true;
+        let Some(room) = self.rooms.iter().find(|r| r.id == id) else {
+            return;
+        };
+        let from = room.name.clone();
+        if from == name {
+            return;
         }
+        self.execute(EditCommand::SetRoomName {
+            room_id: id,
+            from,
+            to: name,
+        });
     }
 
     pub fn add_opening_to_selected(
@@ -648,6 +661,52 @@ impl Workspace {
             return;
         }
         self.execute(EditCommand::MoveFurniture { id, from, to });
+    }
+
+    /// Nudge selected furniture by a world-XZ delta (arrow keys). One undo step for multi-select.
+    pub fn nudge_selected_furniture(&mut self, dx: f32, dz: f32) {
+        if dx.abs() < 1e-8 && dz.abs() < 1e-8 {
+            return;
+        }
+        let ids: Vec<EntityId> = if self.editor.selection.is_empty() {
+            self.editor.selected_furniture.into_iter().collect()
+        } else {
+            self.editor.selection.clone()
+        };
+        if ids.is_empty() {
+            return;
+        }
+
+        let mut moves: Vec<(EntityId, Vec3, Vec3)> = Vec::new();
+        for id in ids {
+            let Some(f) = self.furniture.iter().find(|f| f.id == id) else {
+                continue;
+            };
+            let from = f.position;
+            let to = Vec3::new(from.x + dx, 0.0, from.z + dz);
+            if (from.x - to.x).abs() < 1e-5 && (from.z - to.z).abs() < 1e-5 {
+                continue;
+            }
+            moves.push((id, from, to));
+        }
+        if moves.is_empty() {
+            return;
+        }
+        if moves.len() == 1 {
+            let (id, from, to) = moves[0];
+            self.execute(EditCommand::MoveFurniture { id, from, to });
+        } else {
+            for (id, _, to) in &moves {
+                if let Some(f) = self.furniture.iter_mut().find(|f| f.id == *id) {
+                    f.set_position_xz(to.x, to.z);
+                }
+            }
+            self.mark_furniture_transform_dirty();
+            self.refresh_collision_warnings();
+            self.history
+                .push(EditCommand::MoveFurnitureBatch { moves });
+            self.dirty = true;
+        }
     }
 
     /// Immediate move without undo (used during drag); finalize with `commit_move_batch`.
