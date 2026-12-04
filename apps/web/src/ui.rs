@@ -240,7 +240,7 @@ pub fn ui_shell_system(
                     if ui
                         .checkbox(&mut workflow.blueprint, "Blueprint")
                         .on_hover_text(
-                            "Unlit blueprint look without textures (Layout only)",
+                            "Classic architectural blueprint: Prussian blue, linework, dimensions (Layout only)",
                         )
                         .changed()
                     {

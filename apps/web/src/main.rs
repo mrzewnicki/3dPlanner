@@ -1,4 +1,5 @@
 mod ai_client;
+mod blueprint_overlay;
 mod camera;
 mod furniture_render;
 mod mesh_convert;
@@ -15,6 +16,7 @@ use ai_client::{AiUiState, poll_jobs};
 use bevy::prelude::*;
 use bevy_egui::EguiPlugin;
 use bevy_egui::input::egui_wants_any_pointer_input;
+use blueprint_overlay::{draw_blueprint_labels, draw_blueprint_overlay};
 use camera::{OrbitCamera, fit_camera_to_layout, orbit_camera, sync_view_mode};
 use furniture_render::{
     setup_furniture_materials, sync_furniture_materials, sync_furniture_meshes,
@@ -86,13 +88,17 @@ fn main() {
                 sync_view_mode,
                 fit_camera_to_layout,
                 orbit_camera.run_if(not(egui_wants_any_pointer_input)),
+                draw_blueprint_overlay,
                 draw_selection_gizmos,
                 autosave_system,
                 ai_poll_system,
             )
                 .chain(),
         )
-        .add_systems(bevy_egui::EguiPrimaryContextPass, ui_shell_system)
+        .add_systems(
+            bevy_egui::EguiPrimaryContextPass,
+            (ui_shell_system, draw_blueprint_labels).chain(),
+        )
         .run();
 }
 

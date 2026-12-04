@@ -719,13 +719,20 @@ pub fn sync_surface_materials(
     }
 }
 
-/// Shared room accents + clear color for Layout Blueprint filter.
+/// Shared room accents + clear color / lights / chrome for Layout Blueprint filter.
 pub fn sync_blueprint_presentation(
     workflow: Res<WorkflowState>,
     mut applied: ResMut<AppliedBlueprintStyle>,
     room_mats: Res<RoomMaterials>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut clear_color: ResMut<ClearColor>,
+    mut ambient: ResMut<GlobalAmbientLight>,
+    mut chrome: Query<&mut Visibility, With<crate::scene_setup::SceneChrome>>,
+    mut lights: Query<(
+        &mut DirectionalLight,
+        Option<&crate::scene_setup::SceneSun>,
+        Option<&crate::scene_setup::SceneFillLight>,
+    )>,
 ) {
     let active = workflow.blueprint_active();
     if applied.0 == active {
@@ -738,6 +745,33 @@ pub fn sync_blueprint_presentation(
     } else {
         CLEAR_COLOR_NORMAL
     };
+
+    // Flat technical look: no photometric lighting / shadows.
+    if active {
+        ambient.brightness = 0.0;
+        for (mut light, _, _) in &mut lights {
+            light.illuminance = 0.0;
+            light.shadow_maps_enabled = false;
+        }
+        for mut vis in &mut chrome {
+            *vis = Visibility::Hidden;
+        }
+    } else {
+        ambient.color = Color::srgb(0.92, 0.94, 1.0);
+        ambient.brightness = 220.0;
+        for (mut light, sun, fill) in &mut lights {
+            if sun.is_some() {
+                light.illuminance = 9_500.0;
+                light.shadow_maps_enabled = true;
+            } else if fill.is_some() {
+                light.illuminance = 2_800.0;
+                light.shadow_maps_enabled = false;
+            }
+        }
+        for mut vis in &mut chrome {
+            *vis = Visibility::Inherited;
+        }
+    }
 }
 
 /// Ceilings are only visible in Decorate so they do not block Layout / Furnish views.

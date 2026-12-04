@@ -17,7 +17,8 @@ pub const TEXTURE_PRESETS: &[(&str, &str)] = &[
 ];
 
 pub const CLEAR_COLOR_NORMAL: Color = Color::srgb(0.10, 0.11, 0.13);
-pub const CLEAR_COLOR_BLUEPRINT: Color = Color::srgb(0.05, 0.12, 0.28);
+/// Classic Prussian / navy blueprint paper (#102B50).
+pub const CLEAR_COLOR_BLUEPRINT: Color = Color::srgb(0.0627, 0.1686, 0.3137);
 
 pub fn wall_face_to_side(face: WallFace) -> WallSide {
     match face {
@@ -43,23 +44,27 @@ fn preset_params(preset: Option<&str>) -> (f32, f32, f32) {
     }
 }
 
-fn blueprint_surface_color(kind: SurfaceKind, highlighted: bool) -> Color {
-    let mut color = match kind {
-        SurfaceKind::Floor => Color::srgb(0.35, 0.50, 0.70),
-        SurfaceKind::Ceiling => Color::srgb(0.45, 0.60, 0.80),
-        SurfaceKind::Wall(_) => Color::srgb(0.55, 0.75, 0.95),
+/// Translucent cyan fills on Prussian blue — no textures / PBR.
+fn blueprint_surface_material(kind: SurfaceKind, highlighted: bool) -> StandardMaterial {
+    let (rgb, alpha) = match kind {
+        SurfaceKind::Floor => ([0.40, 0.62, 0.88], 0.22),
+        SurfaceKind::Ceiling => ([0.48, 0.70, 0.92], 0.10),
+        SurfaceKind::Wall(_) => ([0.55, 0.78, 0.96], 0.16),
     };
-    if highlighted {
-        color = Color::srgb(0.70, 0.88, 1.0);
-    }
-    color
+    let alpha = if highlighted {
+        (alpha + 0.12_f32).min(0.45_f32)
+    } else {
+        alpha
+    };
+    blueprint_fill(Color::srgba(rgb[0], rgb[1], rgb[2], alpha))
 }
 
-fn blueprint_unlit(color: Color) -> StandardMaterial {
+fn blueprint_fill(color: Color) -> StandardMaterial {
     StandardMaterial {
         base_color: color,
         base_color_texture: None,
         unlit: true,
+        alpha_mode: AlphaMode::Blend,
         perceptual_roughness: 1.0,
         metallic: 0.0,
         reflectance: 0.0,
@@ -79,7 +84,7 @@ pub fn finish_to_material(
     kind: SurfaceKind,
 ) -> StandardMaterial {
     if blueprint {
-        return blueprint_unlit(blueprint_surface_color(kind, highlighted));
+        return blueprint_surface_material(kind, highlighted);
     }
 
     let (roughness, metallic, reflectance) = preset_params(finish.texture_preset.as_deref());
@@ -117,7 +122,7 @@ pub fn finish_to_material(
 }
 
 pub fn furniture_blueprint_material() -> StandardMaterial {
-    blueprint_unlit(Color::srgb(0.65, 0.82, 0.98))
+    blueprint_fill(Color::srgba(0.62, 0.84, 0.98, 0.20))
 }
 
 /// Write shared room accent materials to normal or blueprint look (in-place on handles).
@@ -132,24 +137,23 @@ pub fn write_shared_room_material(
     };
     *mat = match (blueprint, kind) {
         (true, SharedRoomMaterialKind::DefaultWall) => {
-            blueprint_unlit(Color::srgb(0.55, 0.75, 0.95))
+            blueprint_fill(Color::srgba(0.55, 0.78, 0.96, 0.16))
         }
         (true, SharedRoomMaterialKind::DefaultFloor) => {
-            blueprint_unlit(Color::srgb(0.35, 0.50, 0.70))
+            blueprint_fill(Color::srgba(0.40, 0.62, 0.88, 0.22))
         }
-        (true, SharedRoomMaterialKind::WallCap) => blueprint_unlit(Color::srgb(0.40, 0.62, 0.85)),
-        (true, SharedRoomMaterialKind::DoorFrame) => blueprint_unlit(Color::srgb(0.50, 0.70, 0.90)),
-        (true, SharedRoomMaterialKind::DoorLeaf) => blueprint_unlit(Color::srgb(0.60, 0.78, 0.95)),
-        (true, SharedRoomMaterialKind::WindowGlass) => StandardMaterial {
-            base_color: Color::srgba(0.55, 0.80, 0.98, 0.35),
-            alpha_mode: AlphaMode::Blend,
-            unlit: true,
-            perceptual_roughness: 1.0,
-            metallic: 0.0,
-            cull_mode: None,
-            double_sided: true,
-            ..default()
-        },
+        (true, SharedRoomMaterialKind::WallCap) => {
+            blueprint_fill(Color::srgba(0.70, 0.88, 1.0, 0.35))
+        }
+        (true, SharedRoomMaterialKind::DoorFrame) => {
+            blueprint_fill(Color::srgba(0.75, 0.90, 1.0, 0.40))
+        }
+        (true, SharedRoomMaterialKind::DoorLeaf) => {
+            blueprint_fill(Color::srgba(0.60, 0.82, 0.98, 0.25))
+        }
+        (true, SharedRoomMaterialKind::WindowGlass) => {
+            blueprint_fill(Color::srgba(0.55, 0.85, 1.0, 0.12))
+        }
         (false, SharedRoomMaterialKind::DefaultWall) => StandardMaterial {
             base_color: Color::srgb(0.92, 0.92, 0.94),
             perceptual_roughness: 0.78,
