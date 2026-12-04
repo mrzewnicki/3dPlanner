@@ -1,0 +1,40 @@
+---
+description: Frontend features in apps/web must remain browser/WASM-capable
+globs: apps/web/**
+alwaysApply: false
+---
+
+# Frontend must stay browser-ready
+
+Every feature developed in `apps/web` must be designed so it can run in the browser (WASM) later, not only as a native desktop build.
+
+## Requirements
+
+- Prefer Bevy/egui APIs and shared domain crates that already compile for `wasm32-unknown-unknown`.
+- Do not introduce native-only APIs (`std::fs` dialogs, blocking `ureq`, OS file paths) without a WASM path.
+- When native and browser need different implementations, gate with `cfg(target_arch = "wasm32")` and provide a working browser alternative (not a stub that only shows "requires native").
+- Browser I/O should use `web_sys` / `fetch` / `FormData` / `localStorage` (or equivalent) and async event queues that the Bevy update loop can drain.
+- Keep file pickers, uploads, save/load, AI calls, and product import usable from both native and WASM.
+- Before finishing frontend work, verify with:
+
+```powershell
+cargo check -p web --target wasm32-unknown-unknown
+```
+
+## Anti-patterns
+
+```rust
+// ❌ BAD — browser dead-end
+#[cfg(target_arch = "wasm32")]
+pub fn save_to_server(...) {
+    persist.status = "Server save from WASM not wired yet".into();
+}
+
+// ✅ GOOD — real browser implementation (async fetch + event queue)
+#[cfg(target_arch = "wasm32")]
+pub fn save_to_server(...) {
+    // spawn_local(fetch...) then apply result on the next poll tick
+}
+```
+
+If a temporary native-only limitation is unavoidable, document it in the PR/commit notes and leave a clear follow-up path; do not ship UI that looks enabled but fails only because the target is WASM.

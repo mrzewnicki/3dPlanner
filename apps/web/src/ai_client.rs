@@ -6,12 +6,23 @@ use furniture::{ComplexityLevel, CompositeRecipe, FurnitureCategory, FurnitureDe
 use serde::Deserialize;
 use std::path::Path;
 
-use crate::project_io::PersistState;
+use crate::project_io::{PersistState, document_from_workspace};
 use crate::workflow::WorkflowState;
 use crate::workspace::{PlanSolidGeometry, Workspace};
 use floorplan::PlanSolidWall;
 use geometry::OpeningSpan;
 use glam::Vec2;
+
+#[cfg(target_arch = "wasm32")]
+use std::cell::RefCell;
+#[cfg(target_arch = "wasm32")]
+use std::rc::Rc;
+#[cfg(target_arch = "wasm32")]
+use wasm_bindgen::{JsCast, JsValue, closure::Closure};
+#[cfg(target_arch = "wasm32")]
+use wasm_bindgen_futures::{JsFuture, spawn_local};
+#[cfg(target_arch = "wasm32")]
+use web_sys::{FormData, HtmlInputElement, Request, RequestInit, RequestMode, Response};
 
 #[derive(Debug, Clone, Resource)]
 pub struct AiUiState {
@@ -43,6 +54,8 @@ pub struct AiUiState {
     pub last_import_warnings: String,
     pub pending_definition: Option<FurnitureDefinition>,
     pub poll_timer: f32,
+    pub floor_poll_in_flight: bool,
+    pub furniture_poll_in_flight: bool,
 }
 
 impl AiUiState {
@@ -70,6 +83,8 @@ impl AiUiState {
             last_import_warnings: String::new(),
             pending_definition: None,
             poll_timer: 0.0,
+            floor_poll_in_flight: false,
+            furniture_poll_in_flight: false,
         }
     }
 
@@ -335,6 +350,7 @@ struct FurnitureDraftDto {
     color: Option<[f32; 3]>,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 #[derive(Debug, Deserialize)]
 struct ManualRespDto {
     definition: FurnitureDefinition,
@@ -342,6 +358,391 @@ struct ManualRespDto {
 
 fn api_base(persist: &PersistState) -> String {
     persist.server_url.trim_end_matches('/').to_string()
+}
+
+pub fn begin_floor_plan_upload(
+    workspace: &mut Workspace,
+    persist: &mut PersistState,
+    ai: &mut AiUiState,
+    camera_focus: [f32; 3],
+) {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let Some(path) = pick_image_path() else {
+            ai.set_err("No image selected");
+            return;
+        };
+        crate::project_io::save_to_server(workspace, persist, camera_focus);
+        if persist.last_error.is_some() {
+            ai.set_err(format!(
+                "Could not sync project to server before upload: {}",
+                persist.status
+            ));
+            return;
+        }
+        let pid = workspace.project.id.to_string();
+        upload_floor_plan(persist, ai, &pid, &path);
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    {
+        let doc = match document_from_workspace(workspace, camera_focus) {
+            Ok(doc) => doc,
+            Err(err) => {
+                ai.set_err(format!("Could not prepare project for upload: {err}"));
+                return;
+            }
+        };
+        let project_id = doc.project.id.to_string();
+        let body = match doc.to_json_string() {
+            Ok(body) => body,
+            Err(err) => {
+                ai.set_err(format!("Could not serialize project for upload: {err}"));
+                return;
+            }
+        };
+        let server_url = api_base(persist);
+        ai.set_busy("Choose a floor-plan image…");
+        if let Err(err) = pick_browser_image_file(move |file| {
+            let server_url = server_url.clone();
+            let project_id = project_id.clone();
+            let body = body.clone();
+            spawn_local(async move {
+                if let Err(err) = ensure_project_on_server(&server_url, &project_id, body).await {
+                    push_browser_ai_event(BrowserAiEvent::Error(format!(
+                        "Could not sync project to server before upload: {err}"
+                    )));
+                    return;
+                }
+
+                let filename = file.name();
+                let form = match FormData::new() {
+                    Ok(form) => form,
+                    Err(err) => {
+                        push_browser_ai_event(BrowserAiEvent::Error(format!(
+                            "Could not create upload form: {}",
+                            js_err(err)
+                        )));
+                        return;
+                    }
+                };
+                if let Err(err) = form.append_with_blob_and_filename("file", &file, &filename) {
+                    push_browser_ai_event(BrowserAiEvent::Error(format!(
+                        "Could not attach image file: {}",
+                        js_err(err)
+                    )));
+                    return;
+                }
+                let url = format!("{server_url}/api/projects/{project_id}/floor-plans");
+                match post_form_text(&url, &form).await {
+                    Ok((status, text)) if (200..300).contains(&status) => {
+                        match serde_json::from_str::<UploadDto>(&text) {
+                            Ok(uploaded) => {
+                                push_browser_ai_event(BrowserAiEvent::FloorPlanUploaded {
+                                    id: uploaded.id,
+                                    filename,
+                                });
+                            }
+                            Err(err) => push_browser_ai_event(BrowserAiEvent::Error(format!(
+                                "Upload response error: {err}"
+                            ))),
+                        }
+                    }
+                    Ok((status, text)) => push_browser_ai_event(BrowserAiEvent::Error(format!(
+                        "Upload HTTP {status}: {text}"
+                    ))),
+                    Err(err) => push_browser_ai_event(BrowserAiEvent::Error(format!(
+                        "Upload failed: {err}"
+                    ))),
+                }
+            });
+        }) {
+            ai.set_err(format!("Could not open image picker: {err}"));
+        }
+    }
+}
+
+pub fn begin_furniture_photo_analyze(persist: &PersistState, ai: &mut AiUiState) {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        if let Some(path) = pick_image_path() {
+            upload_furniture_image(persist, ai, &path);
+        } else {
+            ai.set_err("No image selected");
+        }
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    {
+        let server_url = api_base(persist);
+        ai.set_busy("Choose a furniture photo…");
+        if let Err(err) = pick_browser_image_file(move |file| {
+            let server_url = server_url.clone();
+            spawn_local(async move {
+                let filename = file.name();
+                let form = match FormData::new() {
+                    Ok(form) => form,
+                    Err(err) => {
+                        push_browser_ai_event(BrowserAiEvent::Error(format!(
+                            "Could not create upload form: {}",
+                            js_err(err)
+                        )));
+                        return;
+                    }
+                };
+                if let Err(err) = form.append_with_blob_and_filename("file", &file, &filename) {
+                    push_browser_ai_event(BrowserAiEvent::Error(format!(
+                        "Could not attach image file: {}",
+                        js_err(err)
+                    )));
+                    return;
+                }
+                let url = format!("{server_url}/api/furniture/analyze");
+                match post_form_text(&url, &form).await {
+                    Ok((status, text)) if (200..300).contains(&status) => {
+                        match serde_json::from_str::<AnalyzeStartedDto>(&text) {
+                            Ok(started) => {
+                                push_browser_ai_event(BrowserAiEvent::FurnitureAnalyzeStarted {
+                                    job_id: started.job_id,
+                                    provider: started.provider,
+                                });
+                            }
+                            Err(err) => push_browser_ai_event(BrowserAiEvent::Error(format!(
+                                "Furniture analyze parse: {err}"
+                            ))),
+                        }
+                    }
+                    Ok((status, text)) => push_browser_ai_event(BrowserAiEvent::Error(format!(
+                        "Furniture analyze HTTP {status}: {text}"
+                    ))),
+                    Err(err) => push_browser_ai_event(BrowserAiEvent::Error(format!(
+                        "Furniture analyze failed: {err}"
+                    ))),
+                }
+            });
+        }) {
+            ai.set_err(format!("Could not open image picker: {err}"));
+        }
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+enum BrowserAiEvent {
+    Error(String),
+    FloorPlanUploaded { id: String, filename: String },
+    FloorAnalyzeStarted { job_id: String, provider: String },
+    FloorJobPolled(Result<JobStatusDto, String>),
+    FurnitureAnalyzeStarted { job_id: String, provider: String },
+    FurnitureJobPolled(Result<JobStatusDto, String>),
+    ProductImported(Result<FromUrlRespDto, String>),
+}
+
+#[cfg(target_arch = "wasm32")]
+thread_local! {
+    static BROWSER_AI_EVENTS: RefCell<Vec<BrowserAiEvent>> = RefCell::new(Vec::new());
+}
+
+#[cfg(target_arch = "wasm32")]
+fn push_browser_ai_event(event: BrowserAiEvent) {
+    BROWSER_AI_EVENTS.with(|events| events.borrow_mut().push(event));
+}
+
+#[cfg(target_arch = "wasm32")]
+fn take_browser_ai_events() -> Vec<BrowserAiEvent> {
+    BROWSER_AI_EVENTS.with(|events| std::mem::take(&mut *events.borrow_mut()))
+}
+
+#[cfg(target_arch = "wasm32")]
+fn js_err(value: JsValue) -> String {
+    value
+        .as_string()
+        .unwrap_or_else(|| "browser API error".to_string())
+}
+
+#[cfg(target_arch = "wasm32")]
+fn pick_browser_image_file<F>(on_pick: F) -> Result<(), String>
+where
+    F: FnOnce(web_sys::File) + 'static,
+{
+    let window = web_sys::window().ok_or_else(|| "window unavailable".to_string())?;
+    let document = window
+        .document()
+        .ok_or_else(|| "document unavailable".to_string())?;
+    let input: HtmlInputElement = document
+        .create_element("input")
+        .map_err(js_err)?
+        .dyn_into()
+        .map_err(|_| "file input cast failed".to_string())?;
+    input.set_type("file");
+    input.set_accept("image/png,image/jpeg,image/jpg");
+
+    let on_pick = Rc::new(RefCell::new(Some(on_pick)));
+    let input_clone = input.clone();
+    let on_pick_clone = on_pick.clone();
+    let onchange = Closure::<dyn FnMut(web_sys::Event)>::wrap(Box::new(move |_evt| {
+        let file = input_clone.files().and_then(|files| files.get(0));
+        if let Some(file) = file {
+            if let Some(callback) = on_pick_clone.borrow_mut().take() {
+                callback(file);
+            }
+        } else {
+            push_browser_ai_event(BrowserAiEvent::Error("No image selected".into()));
+        }
+    }));
+    input.set_onchange(Some(onchange.as_ref().unchecked_ref()));
+    onchange.forget();
+    input.click();
+    Ok(())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_text(
+    method: &str,
+    url: &str,
+    content_type: Option<&str>,
+    body: Option<JsValue>,
+) -> Result<(u16, String), String> {
+    let init = RequestInit::new();
+    init.set_method(method);
+    init.set_mode(RequestMode::Cors);
+    if let Some(body) = body {
+        init.set_body(&body);
+    }
+
+    let request = Request::new_with_str_and_init(url, &init).map_err(js_err)?;
+    if let Some(content_type) = content_type {
+        request
+            .headers()
+            .set("Content-Type", content_type)
+            .map_err(js_err)?;
+    }
+
+    let window = web_sys::window().ok_or_else(|| "window unavailable".to_string())?;
+    let response_value = JsFuture::from(window.fetch_with_request(&request))
+        .await
+        .map_err(js_err)?;
+    let response: Response = response_value
+        .dyn_into()
+        .map_err(|_| "fetch response cast failed".to_string())?;
+    let status = response.status();
+    let text = JsFuture::from(response.text().map_err(js_err)?)
+        .await
+        .map_err(js_err)?
+        .as_string()
+        .unwrap_or_default();
+    Ok((status, text))
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn post_form_text(url: &str, form: &FormData) -> Result<(u16, String), String> {
+    let init = RequestInit::new();
+    init.set_method("POST");
+    init.set_mode(RequestMode::Cors);
+    init.set_body(form);
+
+    let request = Request::new_with_str_and_init(url, &init).map_err(js_err)?;
+    let window = web_sys::window().ok_or_else(|| "window unavailable".to_string())?;
+    let response_value = JsFuture::from(window.fetch_with_request(&request))
+        .await
+        .map_err(js_err)?;
+    let response: Response = response_value
+        .dyn_into()
+        .map_err(|_| "fetch response cast failed".to_string())?;
+    let status = response.status();
+    let text = JsFuture::from(response.text().map_err(js_err)?)
+        .await
+        .map_err(js_err)?
+        .as_string()
+        .unwrap_or_default();
+    Ok((status, text))
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn ensure_project_on_server(
+    server_url: &str,
+    project_id: &str,
+    body: String,
+) -> Result<(), String> {
+    let put_url = format!("{server_url}/api/projects/{project_id}");
+    let (status, text) = fetch_text(
+        "PUT",
+        &put_url,
+        Some("application/json"),
+        Some(JsValue::from_str(&body)),
+    )
+    .await?;
+    if (200..300).contains(&status) {
+        return Ok(());
+    }
+    if status == 404 {
+        let create_url = format!("{server_url}/api/projects");
+        let (status, text) = fetch_text(
+            "POST",
+            &create_url,
+            Some("application/json"),
+            Some(JsValue::from_str(&body)),
+        )
+        .await?;
+        if (200..300).contains(&status) {
+            return Ok(());
+        }
+        return Err(format!("create failed: HTTP {status}: {text}"));
+    }
+    Err(format!("server HTTP {status}: {text}"))
+}
+
+#[cfg(target_arch = "wasm32")]
+fn furniture_definition_from_result(fr: &FurnitureResultDto) -> FurnitureDefinition {
+    let (product_url, brand, description, image_urls) = empty_product_meta();
+    FurnitureDefinition {
+        id: fr.draft.id.clone(),
+        name: fr.draft.name.clone(),
+        category: fr.draft.category,
+        dimensions: glam::Vec3::new(fr.draft.width, fr.draft.height, fr.draft.depth),
+        geometry: furniture::GeometrySpec::Composite {
+            recipe: fr.draft.recipe.unwrap_or(CompositeRecipe::Armchair),
+        },
+        materials: vec![furniture::MaterialSpec::solid(
+            "primary",
+            fr.draft.color.unwrap_or([0.5, 0.4, 0.3]),
+            0.75,
+        )],
+        complexity: ComplexityLevel::Medium,
+        product_url,
+        brand,
+        description,
+        image_urls,
+    }
+}
+
+fn apply_product_import(ai: &mut AiUiState, r: FromUrlRespDto) {
+    if let Some(n) = r.product.name {
+        ai.manual_name = n;
+    }
+    if let Some(b) = r.product.brand {
+        ai.manual_brand = b;
+    }
+    if let Some(d) = r.product.description {
+        ai.manual_description = d;
+    }
+    if let Some(w) = r.product.width_m {
+        ai.manual_w = w;
+    }
+    if let Some(h) = r.product.height_m {
+        ai.manual_h = h;
+    }
+    if let Some(d) = r.product.depth_m {
+        ai.manual_d = d;
+    }
+    ai.manual_category = r.definition.category;
+    ai.pending_definition = Some(r.definition.clone());
+    ai.last_furniture_name = r.definition.name.clone();
+    ai.last_import_warnings = r.product.warnings.join("; ");
+    ai.set_ok(if r.product.needs_manual {
+        "Imported with gaps — review/edit manual fields, then Place"
+    } else {
+        "Product imported — review and Place"
+    });
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -418,6 +819,7 @@ pub fn upload_floor_plan(
 }
 
 #[cfg(target_arch = "wasm32")]
+#[allow(dead_code)]
 pub fn upload_floor_plan(
     _persist: &PersistState,
     ai: &mut AiUiState,
@@ -461,11 +863,40 @@ pub fn start_floor_analyze(
 
 #[cfg(target_arch = "wasm32")]
 pub fn start_floor_analyze(
-    _persist: &PersistState,
+    persist: &PersistState,
     ai: &mut AiUiState,
-    _workflow: &mut WorkflowState,
+    workflow: &mut WorkflowState,
 ) {
-    ai.set_err("Analyze requires native build + server");
+    let Some(id) = ai.floor_plan_id.clone() else {
+        ai.status_line = "Upload a floor plan first".into();
+        return;
+    };
+    let url = format!("{}/api/floor-plans/{id}/analyze", api_base(persist));
+    workflow.reset_acceptance();
+    ai.set_busy("Analyze started — contacting server…");
+    spawn_local(async move {
+        match fetch_text("POST", &url, None, None).await {
+            Ok((status, text)) if (200..300).contains(&status) => {
+                match serde_json::from_str::<AnalyzeStartedDto>(&text) {
+                    Ok(started) => {
+                        push_browser_ai_event(BrowserAiEvent::FloorAnalyzeStarted {
+                            job_id: started.job_id,
+                            provider: started.provider,
+                        });
+                    }
+                    Err(err) => push_browser_ai_event(BrowserAiEvent::Error(format!(
+                        "Analyze parse error: {err}"
+                    ))),
+                }
+            }
+            Ok((status, text)) => push_browser_ai_event(BrowserAiEvent::Error(format!(
+                "Analyze HTTP {status}: {text}"
+            ))),
+            Err(err) => push_browser_ai_event(BrowserAiEvent::Error(format!(
+                "Analyze failed: {err}"
+            ))),
+        }
+    });
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -575,12 +1006,140 @@ pub fn poll_jobs(
 
 #[cfg(target_arch = "wasm32")]
 pub fn poll_jobs(
-    _persist: &mut PersistState,
-    _ai: &mut AiUiState,
-    _workspace: &mut Workspace,
-    _workflow: &mut WorkflowState,
-    _camera_focus: [f32; 3],
+    persist: &mut PersistState,
+    ai: &mut AiUiState,
+    workspace: &mut Workspace,
+    workflow: &mut WorkflowState,
+    camera_focus: [f32; 3],
 ) {
+    for event in take_browser_ai_events() {
+        match event {
+            BrowserAiEvent::Error(message) => ai.set_err(message),
+            BrowserAiEvent::FloorPlanUploaded { id, filename } => {
+                ai.floor_plan_id = Some(id);
+                ai.floor_plan_filename = Some(filename.clone());
+                ai.last_proposal_summary.clear();
+                ai.set_ok(format!("Uploaded {filename}"));
+            }
+            BrowserAiEvent::FloorAnalyzeStarted { job_id, provider } => {
+                ai.provider = provider.clone();
+                ai.floor_job_id = Some(job_id);
+                ai.floor_poll_in_flight = false;
+                ai.set_busy(format!("Analyze started (provider={provider}) — polling…"));
+            }
+            BrowserAiEvent::FloorJobPolled(result) => {
+                ai.floor_poll_in_flight = false;
+                match result {
+                    Ok(job) => match job.state.as_str() {
+                        "completed" => {
+                            if let Some(fp) = job.floor_plan_result {
+                                let wall_n =
+                                    fp.geometry.as_ref().map(|g| g.walls.len()).unwrap_or(0);
+                                ai.last_proposal_summary = format!(
+                                    "[{}] {} — {} room(s), {} wall solid(s)",
+                                    fp.source,
+                                    fp.summary,
+                                    fp.rooms.len(),
+                                    wall_n
+                                );
+                                ai.pending_floor_proposal = Some(fp);
+                                ai.floor_job_id = None;
+                                ai.busy = false;
+                                preview_floor_plan(workspace, persist, ai, workflow, camera_focus);
+                            } else {
+                                ai.floor_job_id = None;
+                                ai.busy = false;
+                            }
+                        }
+                        "failed" => {
+                            ai.set_err(format!(
+                                "Floor analyze failed: {}",
+                                job.message.unwrap_or_default()
+                            ));
+                            ai.floor_job_id = None;
+                        }
+                        other => ai.status_line = format!("Floor job: {other}"),
+                    },
+                    Err(err) => ai.set_err(err),
+                }
+            }
+            BrowserAiEvent::FurnitureAnalyzeStarted { job_id, provider } => {
+                ai.furniture_job_id = Some(job_id);
+                ai.furniture_poll_in_flight = false;
+                ai.status_line = format!("Furniture analyze started ({provider})");
+                ai.status_is_error = false;
+                ai.busy = true;
+            }
+            BrowserAiEvent::FurnitureJobPolled(result) => {
+                ai.furniture_poll_in_flight = false;
+                match result {
+                    Ok(job) => match job.state.as_str() {
+                        "completed" => {
+                            if let Some(fr) = job.furniture_result {
+                                ai.last_furniture_name =
+                                    format!("[{}] {}", fr.source, fr.draft.name);
+                                ai.pending_definition = Some(furniture_definition_from_result(&fr));
+                                ai.set_ok(format!(
+                                    "Furniture ready ({}) — Place to add",
+                                    fr.source
+                                ));
+                            }
+                            ai.furniture_job_id = None;
+                        }
+                        "failed" => {
+                            ai.set_err(format!(
+                                "Furniture analyze failed: {}",
+                                job.message.unwrap_or_default()
+                            ));
+                            ai.furniture_job_id = None;
+                        }
+                        other => ai.status_line = format!("Furniture job: {other}"),
+                    },
+                    Err(err) => ai.set_err(err),
+                }
+            }
+            BrowserAiEvent::ProductImported(result) => match result {
+                Ok(response) => apply_product_import(ai, response),
+                Err(err) => ai.set_err(err),
+            },
+        }
+    }
+
+    if let Some(job_id) = ai.floor_job_id.clone() {
+        if !ai.floor_poll_in_flight {
+            ai.floor_poll_in_flight = true;
+            let url = format!("{}/api/jobs/{job_id}", api_base(persist));
+            spawn_local(async move {
+                let result = match fetch_text("GET", &url, None, None).await {
+                    Ok((status, text)) if (200..300).contains(&status) => {
+                        serde_json::from_str::<JobStatusDto>(&text)
+                            .map_err(|err| format!("Floor job parse error: {err}"))
+                    }
+                    Ok((status, text)) => Err(format!("Floor job HTTP {status}: {text}")),
+                    Err(err) => Err(format!("Floor job failed: {err}")),
+                };
+                push_browser_ai_event(BrowserAiEvent::FloorJobPolled(result));
+            });
+        }
+    }
+
+    if let Some(job_id) = ai.furniture_job_id.clone() {
+        if !ai.furniture_poll_in_flight {
+            ai.furniture_poll_in_flight = true;
+            let url = format!("{}/api/jobs/{job_id}", api_base(persist));
+            spawn_local(async move {
+                let result = match fetch_text("GET", &url, None, None).await {
+                    Ok((status, text)) if (200..300).contains(&status) => {
+                        serde_json::from_str::<JobStatusDto>(&text)
+                            .map_err(|err| format!("Furniture job parse error: {err}"))
+                    }
+                    Ok((status, text)) => Err(format!("Furniture job HTTP {status}: {text}")),
+                    Err(err) => Err(format!("Furniture job failed: {err}")),
+                };
+                push_browser_ai_event(BrowserAiEvent::FurnitureJobPolled(result));
+            });
+        }
+    }
 }
 
 /// Map the pending AI proposal into the live workspace as a Layout preview (not yet accepted).
@@ -651,13 +1210,46 @@ pub fn preview_floor_plan(
 
 #[cfg(target_arch = "wasm32")]
 pub fn preview_floor_plan(
-    _workspace: &mut Workspace,
+    workspace: &mut Workspace,
     _persist: &mut PersistState,
     ai: &mut AiUiState,
-    _workflow: &mut WorkflowState,
+    workflow: &mut WorkflowState,
     _camera_focus: [f32; 3],
 ) {
-    ai.set_err("Preview requires native build + server");
+    let had_furniture = !workspace.furniture.is_empty();
+    let Some(proposal) = ai.pending_floor_proposal.clone() else {
+        ai.set_err("No floor plan analysis to preview — Upload → Analyze first");
+        return;
+    };
+
+    if proposal.rooms.is_empty() {
+        ai.set_err("Proposal has no rooms to map");
+        return;
+    }
+
+    let rooms = proposal_rooms_to_domain(workspace.project.id, &proposal);
+    let solids = proposal_geometry_to_solids(&proposal);
+    let wall_n = solids.as_ref().map(|s| s.walls.len()).unwrap_or(0);
+    let count = rooms.len();
+    workspace.replace_rooms_from_analysis(rooms, solids);
+
+    let source = proposal.source.clone();
+    ai.pending_floor_proposal = None;
+    workflow.enter_layout_after_preview(workspace);
+
+    let mock_note = if source.eq_ignore_ascii_case("mock") {
+        " (mock template — not derived from your image pixels)"
+    } else {
+        ""
+    };
+    let furniture_note = if had_furniture {
+        " Existing furniture kept — may need repositioning."
+    } else {
+        ""
+    };
+    ai.set_ok(format!(
+        "Preview: {count} room(s), {wall_n} wall solid(s) from [{source}] — review Layout, then Accept.{mock_note}{furniture_note}"
+    ));
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -713,6 +1305,7 @@ pub fn upload_furniture_image(persist: &PersistState, ai: &mut AiUiState, path: 
 }
 
 #[cfg(target_arch = "wasm32")]
+#[allow(dead_code)]
 pub fn upload_furniture_image(_persist: &PersistState, ai: &mut AiUiState, _path: &Path) {
     ai.status_line = "Furniture photo analyze requires native + server".into();
 }
@@ -842,36 +1435,7 @@ pub fn import_product_url(persist: &PersistState, ai: &mut AiUiState) {
         .send_json(body)
     {
         Ok(resp) => match resp.into_json::<FromUrlRespDto>() {
-            Ok(r) => {
-                // Prefill manual review fields
-                if let Some(n) = r.product.name {
-                    ai.manual_name = n;
-                }
-                if let Some(b) = r.product.brand {
-                    ai.manual_brand = b;
-                }
-                if let Some(d) = r.product.description {
-                    ai.manual_description = d;
-                }
-                if let Some(w) = r.product.width_m {
-                    ai.manual_w = w;
-                }
-                if let Some(h) = r.product.height_m {
-                    ai.manual_h = h;
-                }
-                if let Some(d) = r.product.depth_m {
-                    ai.manual_d = d;
-                }
-                ai.manual_category = r.definition.category;
-                ai.pending_definition = Some(r.definition.clone());
-                ai.last_furniture_name = r.definition.name.clone();
-                ai.last_import_warnings = r.product.warnings.join("; ");
-                ai.set_ok(if r.product.needs_manual {
-                    "Imported with gaps — review/edit manual fields, then Place"
-                } else {
-                    "Product imported — review and Place"
-                });
-            }
+            Ok(r) => apply_product_import(ai, r),
             Err(e) => ai.set_err(format!("Import parse error: {e}")),
         },
         Err(ureq::Error::Status(code, resp)) => {
@@ -887,8 +1451,41 @@ pub fn import_product_url(persist: &PersistState, ai: &mut AiUiState) {
 }
 
 #[cfg(target_arch = "wasm32")]
-pub fn import_product_url(_persist: &PersistState, ai: &mut AiUiState) {
-    ai.set_err("Product URL import requires native editor + server");
+pub fn import_product_url(persist: &PersistState, ai: &mut AiUiState) {
+    let url = ai.product_url.trim().to_string();
+    if url.is_empty() {
+        ai.set_err("Paste a product URL first");
+        return;
+    }
+    ai.set_busy("Fetching product page…");
+    let endpoint = format!("{}/api/furniture/from-url", api_base(persist));
+    let body = serde_json::json!({ "url": url }).to_string();
+    spawn_local(async move {
+        match fetch_text(
+            "POST",
+            &endpoint,
+            Some("application/json"),
+            Some(JsValue::from_str(&body)),
+        )
+        .await
+        {
+            Ok((status, text)) if (200..300).contains(&status) => {
+                let result = serde_json::from_str::<FromUrlRespDto>(&text)
+                    .map_err(|err| format!("Import parse error: {err}"));
+                push_browser_ai_event(BrowserAiEvent::ProductImported(result));
+            }
+            Ok((status, text)) => {
+                push_browser_ai_event(BrowserAiEvent::Error(format!(
+                    "Import HTTP {status}: {text}"
+                )));
+            }
+            Err(err) => {
+                push_browser_ai_event(BrowserAiEvent::Error(format!(
+                    "Import failed ({err}). Fill manual fields and Create manual definition."
+                )));
+            }
+        }
+    });
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -899,6 +1496,7 @@ pub fn pick_image_path() -> Option<std::path::PathBuf> {
 }
 
 #[cfg(target_arch = "wasm32")]
+#[allow(dead_code)]
 pub fn pick_image_path() -> Option<std::path::PathBuf> {
     None
 }

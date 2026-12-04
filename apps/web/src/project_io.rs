@@ -9,9 +9,122 @@ use crate::MainCamera;
 use crate::camera::OrbitCamera;
 use crate::workspace::Workspace;
 
+#[cfg(target_arch = "wasm32")]
+use std::cell::RefCell;
+#[cfg(target_arch = "wasm32")]
+use wasm_bindgen::{JsCast, JsValue};
+#[cfg(target_arch = "wasm32")]
+use wasm_bindgen_futures::{JsFuture, spawn_local};
+#[cfg(target_arch = "wasm32")]
+use web_sys::{Request, RequestInit, RequestMode, Response};
+
 pub const LOCAL_PROJECTS_DIR: &str = "projects";
 pub const AUTOSAVE_FILENAME: &str = "autosave.json";
 pub const AUTOSAVE_INTERVAL_SECS: u64 = 30;
+
+#[cfg(target_arch = "wasm32")]
+enum BrowserServerEvent {
+    SaveOk {
+        status: String,
+        local_path: PathBuf,
+    },
+    SaveErr(String),
+    LoadOk {
+        id: String,
+        text: String,
+    },
+    LoadErr(String),
+}
+
+#[cfg(target_arch = "wasm32")]
+thread_local! {
+    static BROWSER_SERVER_EVENTS: RefCell<Vec<BrowserServerEvent>> = RefCell::new(Vec::new());
+}
+
+#[cfg(target_arch = "wasm32")]
+fn push_browser_server_event(event: BrowserServerEvent) {
+    BROWSER_SERVER_EVENTS.with(|events| events.borrow_mut().push(event));
+}
+
+#[cfg(target_arch = "wasm32")]
+fn take_browser_server_events() -> Vec<BrowserServerEvent> {
+    BROWSER_SERVER_EVENTS.with(|events| std::mem::take(&mut *events.borrow_mut()))
+}
+
+#[cfg(target_arch = "wasm32")]
+fn js_err(value: JsValue) -> String {
+    value
+        .as_string()
+        .unwrap_or_else(|| "browser API error".to_string())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_text(
+    method: &str,
+    url: &str,
+    content_type: Option<&str>,
+    body: Option<JsValue>,
+) -> Result<(u16, String), String> {
+    let init = RequestInit::new();
+    init.set_method(method);
+    init.set_mode(RequestMode::Cors);
+    if let Some(body) = body {
+        init.set_body(&body);
+    }
+
+    let request = Request::new_with_str_and_init(url, &init).map_err(js_err)?;
+    if let Some(content_type) = content_type {
+        request
+            .headers()
+            .set("Content-Type", content_type)
+            .map_err(js_err)?;
+    }
+
+    let window = web_sys::window().ok_or_else(|| "window unavailable".to_string())?;
+    let response_value = JsFuture::from(window.fetch_with_request(&request))
+        .await
+        .map_err(js_err)?;
+    let response: Response = response_value
+        .dyn_into()
+        .map_err(|_| "fetch response cast failed".to_string())?;
+    let status = response.status();
+    let text = JsFuture::from(response.text().map_err(js_err)?)
+        .await
+        .map_err(js_err)?
+        .as_string()
+        .unwrap_or_default();
+    Ok((status, text))
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn save_project_to_server(server_url: String, project_id: String, body: String) -> Result<String, String> {
+    let put_url = format!("{server_url}/api/projects/{project_id}");
+    let (status, text) = fetch_text(
+        "PUT",
+        &put_url,
+        Some("application/json"),
+        Some(JsValue::from_str(&body)),
+    )
+    .await?;
+    if (200..300).contains(&status) {
+        return Ok(format!("Saved to server ({project_id})"));
+    }
+    if status == 404 {
+        let create_url = format!("{server_url}/api/projects");
+        let (status, text) = fetch_text(
+            "POST",
+            &create_url,
+            Some("application/json"),
+            Some(JsValue::from_str(&body)),
+        )
+        .await?;
+        if (200..300).contains(&status) {
+            return Ok(format!("Created on server ({project_id})"));
+        }
+        return Err(format!("create failed: HTTP {status}: {text}"));
+    }
+    Err(format!("server HTTP {status}: {text}"))
+}
 
 #[derive(Resource)]
 pub struct PersistState {
@@ -323,11 +436,44 @@ pub fn save_to_server(
 
 #[cfg(target_arch = "wasm32")]
 pub fn save_to_server(
-    _workspace: &mut Workspace,
+    workspace: &mut Workspace,
     persist: &mut PersistState,
-    _camera_focus: [f32; 3],
+    camera_focus: [f32; 3],
 ) {
-    persist.status = "Server save from WASM not wired yet — use local Save".into();
+    let doc = match document_from_workspace(workspace, camera_focus) {
+        Ok(doc) => doc,
+        Err(err) => {
+            persist.last_error = Some(err.clone());
+            persist.status = format!("Server save failed: {err}");
+            return;
+        }
+    };
+    let project_id = doc.project.id.to_string();
+    let body = match doc.to_json_string() {
+        Ok(body) => body,
+        Err(err) => {
+            let err = err.to_string();
+            persist.last_error = Some(err.clone());
+            persist.status = format!("Server save failed: {err}");
+            return;
+        }
+    };
+    let local_path = persist
+        .last_local_path
+        .clone()
+        .unwrap_or_else(|| default_save_path(workspace));
+    persist.last_error = None;
+    persist.status = format!("Saving to server ({project_id})…");
+    let server_url = persist.server_url.trim_end_matches('/').to_string();
+    spawn_local(async move {
+        match save_project_to_server(server_url, project_id, body).await {
+            Ok(status) => push_browser_server_event(BrowserServerEvent::SaveOk {
+                status,
+                local_path,
+            }),
+            Err(err) => push_browser_server_event(BrowserServerEvent::SaveErr(err)),
+        }
+    });
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -360,8 +506,28 @@ pub fn load_from_server(workspace: &mut Workspace, persist: &mut PersistState, i
 }
 
 #[cfg(target_arch = "wasm32")]
-pub fn load_from_server(_workspace: &mut Workspace, persist: &mut PersistState, _id: &str) {
-    persist.status = "Server load from WASM not wired yet — use local Load".into();
+pub fn load_from_server(_workspace: &mut Workspace, persist: &mut PersistState, id: &str) {
+    let id = id.trim().to_string();
+    let url = format!("{}/api/projects/{id}", persist.server_url.trim_end_matches('/'));
+    persist.last_error = None;
+    persist.status = format!("Loading from server ({id})…");
+    spawn_local(async move {
+        match fetch_text("GET", &url, None, None).await {
+            Ok((status, text)) if (200..300).contains(&status) => {
+                push_browser_server_event(BrowserServerEvent::LoadOk { id, text });
+            }
+            Ok((status, text)) => {
+                push_browser_server_event(BrowserServerEvent::LoadErr(format!(
+                    "Server load failed: HTTP {status}: {text}"
+                )));
+            }
+            Err(err) => {
+                push_browser_server_event(BrowserServerEvent::LoadErr(format!(
+                    "Server load failed: {err}"
+                )));
+            }
+        }
+    });
 }
 
 pub fn camera_focus_array(query: &Query<&OrbitCamera, With<MainCamera>>) -> [f32; 3] {
@@ -378,6 +544,48 @@ pub fn autosave_system(
     mut persist: ResMut<PersistState>,
     cameras: Query<&OrbitCamera, With<MainCamera>>,
 ) {
+    #[cfg(target_arch = "wasm32")]
+    for event in take_browser_server_events() {
+        match event {
+            BrowserServerEvent::SaveOk { status, local_path } => {
+                if let Ok(doc) = document_from_workspace(&workspace, camera_focus_array(&cameras)) {
+                    let _ = write_json_file(&local_path, &doc);
+                }
+                workspace.mark_clean();
+                persist.last_local_path = Some(local_path);
+                persist.last_error = None;
+                persist.status = status;
+            }
+            BrowserServerEvent::SaveErr(err) => {
+                persist.last_error = Some(err.clone());
+                persist.status = format!("Server save failed: {err}");
+            }
+            BrowserServerEvent::LoadOk { id, text } => {
+                match ProjectDocument::from_json_str(&text) {
+                    Ok(doc) => match workspace.apply_document(doc) {
+                        Ok(()) => {
+                            persist.last_error = None;
+                            persist.status = format!("Loaded from server ({id})");
+                            workspace.pending_camera_fit = true;
+                        }
+                        Err(err) => {
+                            persist.last_error = Some(err.to_string());
+                            persist.status = format!("Server load validation failed: {err}");
+                        }
+                    },
+                    Err(err) => {
+                        persist.last_error = Some(err.to_string());
+                        persist.status = format!("Server load failed: {err}");
+                    }
+                }
+            }
+            BrowserServerEvent::LoadErr(err) => {
+                persist.last_error = Some(err.clone());
+                persist.status = err;
+            }
+        }
+    }
+
     if !persist.autosave_timer.tick(time.delta()).just_finished() {
         return;
     }

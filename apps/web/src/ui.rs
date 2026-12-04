@@ -11,8 +11,8 @@ use std::f32::consts::FRAC_PI_2;
 
 use crate::MainCamera;
 use crate::ai_client::{
-    AiUiState, import_product_url, pick_image_path, start_floor_analyze, submit_manual_furniture,
-    upload_floor_plan, upload_furniture_image,
+    AiUiState, begin_floor_plan_upload, begin_furniture_photo_analyze, import_product_url,
+    start_floor_analyze, submit_manual_furniture,
 };
 use crate::camera::OrbitCamera;
 use crate::project_io::{
@@ -414,6 +414,7 @@ fn floor_plan_import_panel(
         ui.add_space(4.0);
         if ui
             .add_enabled(!busy, egui::Button::new("Upload PNG/JPG…"))
+            .on_hover_text("Upload a floor-plan image")
             .clicked()
         {
             try_upload_floor_plan(workspace, persist, ai, camera_focus);
@@ -427,20 +428,7 @@ fn try_upload_floor_plan(
     ai: &mut AiUiState,
     camera_focus: [f32; 3],
 ) {
-    let Some(path) = pick_image_path() else {
-        ai.set_err("No image selected (or WASM unsupported)");
-        return;
-    };
-    save_to_server(workspace, persist, camera_focus);
-    if persist.last_error.is_some() {
-        ai.set_err(format!(
-            "Could not sync project to server before upload: {}",
-            persist.status
-        ));
-        return;
-    }
-    let pid = workspace.project.id.to_string();
-    upload_floor_plan(persist, ai, &pid, &path);
+    begin_floor_plan_upload(workspace, persist, ai, camera_focus);
 }
 
 fn layout_stage_panel(
@@ -621,13 +609,10 @@ fn furnish_ai_panel(
     ui.horizontal(|ui| {
         if ui
             .add_enabled(!busy, egui::Button::new("Analyze photo…"))
+            .on_hover_text("Upload a furniture photo for AI analysis")
             .clicked()
         {
-            if let Some(path) = pick_image_path() {
-                upload_furniture_image(persist, ai, &path);
-            } else {
-                ai.set_err("No image selected");
-            }
+            begin_furniture_photo_analyze(persist, ai);
         }
         if ui
             .button("Place AI result")

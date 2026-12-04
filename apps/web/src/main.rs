@@ -94,9 +94,6 @@ fn ai_poll_system(
     mut workflow: ResMut<WorkflowState>,
     cameras: Query<&OrbitCamera, With<MainCamera>>,
 ) {
-    if ai.floor_job_id.is_none() && ai.furniture_job_id.is_none() {
-        return;
-    }
     ai.poll_timer += time.delta_secs();
     if ai.poll_timer < 0.5 {
         return;
