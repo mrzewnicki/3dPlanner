@@ -23,6 +23,16 @@ pub struct AssetRef {
     pub path: String,
 }
 
+/// Texture bytes embedded in the project JSON (Decorate uploads).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EmbeddedTexture {
+    pub id: String,
+    /// MIME type, e.g. `image/png` or `image/jpeg`.
+    pub mime: String,
+    /// Base64-encoded image bytes.
+    pub base64_data: String,
+}
+
 /// Editor / viewport preferences persisted with the project (no runtime handles).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SceneConfig {
@@ -72,6 +82,9 @@ pub struct ProjectDocument {
     pub scene_config: SceneConfig,
     #[serde(default)]
     pub asset_refs: Vec<AssetRef>,
+    /// Uploaded surface textures (base64), keyed by id in finishes.
+    #[serde(default)]
+    pub embedded_textures: Vec<EmbeddedTexture>,
 }
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -104,6 +117,7 @@ impl ProjectDocument {
             furniture_definitions: Vec::new(),
             scene_config: SceneConfig::default(),
             asset_refs: Vec::new(),
+            embedded_textures: Vec::new(),
         }
     }
 

@@ -1,13 +1,14 @@
-//! Application shell: staged Import → Layout → Furnish workflow.
+//! Application shell: staged Project → Layout → Decorate → Furnish workflow.
 
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
-use domain::{COORDINATE_SYSTEM, OpeningKind, WallSide};
+use domain::{COORDINATE_SYSTEM, OpeningKind, SurfaceKind, WallSide};
 use editor::ViewMode;
 use egui::{LayerId, Ui, UiBuilder};
 use furniture::FurnitureCategory;
 use glam::Vec3;
 use std::f32::consts::FRAC_PI_2;
+use std::path::PathBuf;
 
 use crate::MainCamera;
 use crate::ai_client::{
@@ -16,9 +17,10 @@ use crate::ai_client::{
 };
 use crate::camera::OrbitCamera;
 use crate::project_io::{
-    self, PersistState, camera_focus_array, load_from_server, load_local, pick_open_path,
-    pick_save_path, save_local, save_to_server,
+    self, PersistState, camera_focus_array, list_local_projects, load_from_server, load_local,
+    pick_open_path, pick_save_path, save_local, save_to_server,
 };
+use crate::surface_materials::TEXTURE_PRESETS;
 use crate::workflow::{WorkflowStage, WorkflowState};
 use crate::workspace::Workspace;
 
@@ -137,15 +139,15 @@ pub fn ui_shell_system(
             let stage_buttons = ui.horizontal(|ui| {
                 let stage = workflow.stage;
                 if ui
-                    .selectable_label(stage == WorkflowStage::Import, "1 · Import")
-                    .on_hover_text("Upload and analyze a floor plan")
+                    .selectable_label(stage == WorkflowStage::Project, "Project")
+                    .on_hover_text("Import a floor plan or open a saved project")
                     .clicked()
                 {
-                    workflow.go_import();
+                    workflow.go_project();
                 }
                 if ui
-                    .selectable_label(stage == WorkflowStage::Layout, "2 · Layout")
-                    .on_hover_text("Review and edit room geometry, then accept")
+                    .selectable_label(stage == WorkflowStage::Layout, "Layout")
+                    .on_hover_text("Edit walls and room geometry")
                     .clicked()
                 {
                     workflow.go_layout(&mut workspace);
@@ -153,14 +155,23 @@ pub fn ui_shell_system(
 
                 if workflow.plan_accepted {
                     if ui
-                        .selectable_label(stage == WorkflowStage::Furnish, "3 · Furnish")
+                        .selectable_label(stage == WorkflowStage::Decorate, "Decorate")
+                        .on_hover_text("Paint floors, walls, and ceilings")
+                        .clicked()
+                    {
+                        let _ = workflow.try_go_decorate(&mut workspace);
+                    }
+                    if ui
+                        .selectable_label(stage == WorkflowStage::Furnish, "Furnish")
                         .on_hover_text("Place and arrange furniture")
                         .clicked()
                     {
-                        let _ = workflow.try_go_furnish();
+                        let _ = workflow.try_go_furnish(&mut workspace);
                     }
                 } else {
-                    ui.add_enabled(false, egui::Button::new("3 · Furnish"))
+                    ui.add_enabled(false, egui::Button::new("Decorate"))
+                        .on_hover_text("Accept the layout first");
+                    ui.add_enabled(false, egui::Button::new("Furnish"))
                         .on_hover_text("Accept the layout first");
                 }
             });
@@ -185,8 +196,8 @@ pub fn ui_shell_system(
         .resizable(true)
         .show(&mut root, |ui| {
             match workflow.stage {
-                WorkflowStage::Import => {
-                    import_stage_panel(
+                WorkflowStage::Project => {
+                    project_stage_panel(
                         ui,
                         &mut workspace,
                         &mut persist,
@@ -197,6 +208,9 @@ pub fn ui_shell_system(
                 }
                 WorkflowStage::Layout => {
                     layout_stage_panel(ui, &mut workspace, &mut workflow, &ai);
+                }
+                WorkflowStage::Decorate => {
+                    decorate_stage_panel(ui, &mut workspace, &mut workflow);
                 }
                 WorkflowStage::Furnish => {
                     furnish_stage_panel(ui, &mut workspace, &mut persist, &mut ai);
@@ -209,12 +223,11 @@ pub fn ui_shell_system(
         .resizable(true)
         .show(&mut root, |ui| {
             match workflow.stage {
-                WorkflowStage::Import => {
-                    ui.heading("Import");
-                    ui.weak("Upload a floor-plan image, then Analyze.");
-                    ui.weak("When analysis finishes, rooms preview in the viewport and you move to Layout.");
+                WorkflowStage::Project => {
+                    ui.heading("Project");
+                    ui.weak("Open a saved project or upload a floor-plan image to Analyze.");
                     ui.separator();
-                    ui.weak("Manual path: switch to Layout and Create room, then Accept.");
+                    ui.weak("Then switch to Layout to edit geometry and Accept.");
                 }
                 WorkflowStage::Layout => {
                     ui.heading("Inspector");
@@ -229,17 +242,22 @@ pub fn ui_shell_system(
                             "Hides the south wall in perspective so the interior is visible",
                         );
                 }
+                WorkflowStage::Decorate => {
+                    ui.heading("Surface");
+                    surface_inspector(ui, &mut workspace);
+                    ui.separator();
+                    ui.checkbox(&mut workspace.editor.wall_cutaway, "Wall cutaway (3D)")
+                        .on_hover_text(
+                            "Hides the camera-facing exterior wall so interiors stay readable",
+                        );
+                }
                 WorkflowStage::Furnish => {
                     ui.heading("Inspector");
                     if workspace.editor.selected_furniture.is_some() {
                         furniture_inspector(ui, &mut workspace);
-                    } else if workspace.editor.selected_room.is_some() {
-                        room_inspector(ui, &mut workspace);
                     } else {
-                        ui.weak("Select a room or furniture piece.");
-                        ui.weak(
-                            "Tip: LMB pick in the viewport, or use the room / furniture lists.",
-                        );
+                        ui.weak("Select furniture in the viewport or list.");
+                        ui.weak("Tip: LMB pick · Shift+LMB multi · Q/E rotate.");
                     }
 
                     ui.separator();
@@ -269,12 +287,17 @@ pub fn ui_shell_system(
     egui::Panel::bottom("statusbar").show(&mut root, |ui| {
         ui.horizontal(|ui| {
             match workflow.stage {
-                WorkflowStage::Import => {
-                    ui.label("Import: Upload → Analyze · preview opens Layout");
+                WorkflowStage::Project => {
+                    ui.label("Project: open saved · or Upload → Analyze · preview opens Layout");
                 }
                 WorkflowStage::Layout => {
                     ui.label(
-                        "Layout: edit rooms in the inspector · Accept layout to unlock Furnish",
+                        "Layout: edit rooms · Accept layout to unlock Decorate and Furnish",
+                    );
+                }
+                WorkflowStage::Decorate => {
+                    ui.label(
+                        "Decorate: click a surface or pick from the list · color / preset / upload texture",
                     );
                 }
                 WorkflowStage::Furnish => {
@@ -306,7 +329,7 @@ pub fn ui_shell_system(
     Ok(())
 }
 
-fn import_stage_panel(
+fn project_stage_panel(
     ui: &mut Ui,
     workspace: &mut Workspace,
     persist: &mut PersistState,
@@ -315,25 +338,73 @@ fn import_stage_panel(
     camera_focus: [f32; 3],
 ) {
     ui.heading("Project");
+    ui.horizontal(|ui| {
+        ui.label("Name");
+        let mut name = workspace.project.name.clone();
+        if ui.text_edit_singleline(&mut name).changed() {
+            workspace.project.name = name;
+            workspace.dirty = true;
+        }
+    });
     ui.label(format!("Units: {}", workspace.project.units.length.label()));
     ui.label(format!("ID: {}", workspace.project.id));
     ui.horizontal(|ui| {
         ui.label("API");
         ui.text_edit_singleline(&mut persist.server_url);
     });
-    if ui
-        .small_button("Load autosave")
-        .on_hover_text("projects/autosave.json")
-        .clicked()
-    {
-        load_local(
-            workspace,
-            persist,
-            Some(
-                std::path::PathBuf::from(project_io::LOCAL_PROJECTS_DIR)
-                    .join(project_io::AUTOSAVE_FILENAME),
-            ),
-        );
+
+    ui.separator();
+    ui.heading("Saved projects");
+    ui.horizontal(|ui| {
+        if ui
+            .button("Load…")
+            .on_hover_text("Open a project JSON file")
+            .clicked()
+        {
+            let path = pick_open_path();
+            load_local(workspace, persist, path);
+        }
+        if ui
+            .small_button("Autosave")
+            .on_hover_text("projects/autosave.json")
+            .clicked()
+        {
+            load_local(
+                workspace,
+                persist,
+                Some(
+                    PathBuf::from(project_io::LOCAL_PROJECTS_DIR)
+                        .join(project_io::AUTOSAVE_FILENAME),
+                ),
+            );
+        }
+        if ui
+            .small_button("Server")
+            .on_hover_text("GET /api/projects/{current id}")
+            .clicked()
+        {
+            let id = workspace.project.id.to_string();
+            load_from_server(workspace, persist, &id);
+        }
+    });
+
+    let locals = list_local_projects();
+    if locals.is_empty() {
+        ui.weak("No local projects found yet.");
+    } else {
+        egui::ScrollArea::vertical()
+            .max_height(140.0)
+            .show(ui, |ui| {
+                let mut load_path: Option<PathBuf> = None;
+                for (name, path) in &locals {
+                    if ui.selectable_label(false, name).clicked() {
+                        load_path = Some(path.clone());
+                    }
+                }
+                if let Some(path) = load_path {
+                    load_local(workspace, persist, Some(path));
+                }
+            });
     }
 
     ui.separator();
@@ -462,7 +533,7 @@ fn layout_stage_panel(
     if workspace.rooms.is_empty() {
         ui.colored_label(
             egui::Color32::from_rgb(180, 180, 120),
-            "No rooms yet — Create room or Import → Analyze.",
+            "No rooms yet — Create room or Project → Analyze.",
         );
     } else {
         let selected = workspace.editor.selected_room;
@@ -491,17 +562,22 @@ fn layout_stage_panel(
     if workflow.plan_accepted {
         ui.colored_label(
             egui::Color32::from_rgb(100, 180, 120),
-            "Layout accepted — Furnish is unlocked.",
+            "Layout accepted — Decorate & Furnish unlocked.",
         );
-        if ui.button("Open Furnish").clicked() {
-            let _ = workflow.try_go_furnish();
-        }
+        ui.horizontal(|ui| {
+            if ui.button("Open Decorate").clicked() {
+                let _ = workflow.try_go_decorate(workspace);
+            }
+            if ui.button("Open Furnish").clicked() {
+                let _ = workflow.try_go_furnish(workspace);
+            }
+        });
     } else {
-        ui.weak("Adjust rooms in the inspector, then accept to unlock Furnish.");
+        ui.weak("Adjust rooms in the inspector, then accept to unlock Decorate.");
         let can_accept = !workspace.rooms.is_empty();
         if ui
             .add_enabled(can_accept, egui::Button::new("Accept layout"))
-            .on_hover_text("Locks in the current rooms and unlocks Furnish")
+            .on_hover_text("Locks in the current rooms and unlocks Decorate / Furnish")
             .clicked()
         {
             let _ = workflow.accept_layout(workspace);
@@ -510,6 +586,263 @@ fn layout_stage_panel(
             ui.weak("Need at least one room to accept.");
         }
     }
+}
+
+fn decorate_stage_panel(ui: &mut Ui, workspace: &mut Workspace, workflow: &mut WorkflowState) {
+    ui.heading("Decorate");
+    ui.weak("Select a room surface, then set color or texture.");
+    ui.checkbox(&mut workflow.show_ceilings, "Show ceilings")
+        .on_hover_text("Toggle ceiling meshes — enable when painting ceilings");
+
+    ui.separator();
+    ui.heading("Rooms");
+    if workspace.rooms.is_empty() {
+        ui.weak("No rooms — go back to Layout.");
+        return;
+    }
+
+    let selected_room = workspace.editor.selected_room;
+    let mut pick_room: Option<domain::RoomId> = None;
+    for room in &workspace.rooms {
+        let is_sel = selected_room == Some(room.id);
+        if ui.selectable_label(is_sel, &room.name).clicked() {
+            pick_room = Some(room.id);
+        }
+    }
+    if let Some(id) = pick_room {
+        workspace.select_room(id);
+        if workspace.editor.selected_surface.is_none() {
+            workspace.select_surface(id, SurfaceKind::Floor);
+        }
+    }
+
+    let Some(room_id) = workspace.editor.selected_room else {
+        ui.weak("Select a room.");
+        return;
+    };
+
+    ui.separator();
+    ui.heading("Surfaces");
+    let selected_surface = workspace.editor.selected_surface;
+    let mut pick_surface: Option<SurfaceKind> = None;
+    for kind in SurfaceKind::ALL {
+        let is_sel = selected_surface == Some(kind);
+        if ui.selectable_label(is_sel, kind.label()).clicked() {
+            pick_surface = Some(kind);
+        }
+    }
+    if let Some(kind) = pick_surface {
+        workspace.select_surface(room_id, kind);
+    }
+
+    ui.separator();
+    surface_finish_editor(ui, workspace);
+}
+
+fn surface_inspector(ui: &mut Ui, workspace: &mut Workspace) {
+    if workspace.editor.selected_surface.is_none() {
+        ui.weak("Click a surface in the viewport or choose one from the list.");
+        return;
+    }
+    if let (Some(room_id), Some(kind)) = (
+        workspace.editor.selected_room,
+        workspace.editor.selected_surface,
+    ) {
+        if let Some(room) = workspace.rooms.iter().find(|r| r.id == room_id) {
+            ui.label(format!("{} · {}", room.name, kind.label()));
+        }
+    }
+    ui.separator();
+    surface_finish_editor(ui, workspace);
+}
+
+fn surface_finish_editor(ui: &mut Ui, workspace: &mut Workspace) {
+    let Some(room_id) = workspace.editor.selected_room else {
+        return;
+    };
+    let Some(kind) = workspace.editor.selected_surface else {
+        return;
+    };
+
+    #[cfg(target_arch = "wasm32")]
+    if let Some((mime, data)) = take_pending_texture() {
+        let asset_id = workspace.add_texture(mime, data);
+        if let Some(finish) = workspace
+            .rooms
+            .iter()
+            .find(|r| r.id == room_id)
+            .map(|r| r.surface_finish(kind).clone())
+        {
+            let mut next = finish;
+            next.texture_asset_id = Some(asset_id);
+            workspace.set_surface_finish(room_id, kind, next);
+        }
+    }
+
+    let Some(finish) = workspace
+        .rooms
+        .iter()
+        .find(|r| r.id == room_id)
+        .map(|r| r.surface_finish(kind).clone())
+    else {
+        return;
+    };
+
+    let mut color = egui::Color32::from_rgb(
+        (finish.color[0] * 255.0) as u8,
+        (finish.color[1] * 255.0) as u8,
+        (finish.color[2] * 255.0) as u8,
+    );
+    ui.label("Color");
+    if ui.color_edit_button_srgba(&mut color).changed() {
+        let mut next = finish.clone();
+        next.color = [
+            color.r() as f32 / 255.0,
+            color.g() as f32 / 255.0,
+            color.b() as f32 / 255.0,
+        ];
+        workspace.set_surface_finish(room_id, kind, next);
+    }
+
+    ui.add_space(4.0);
+    ui.label("Texture preset");
+    ui.horizontal_wrapped(|ui| {
+        for (id, label) in TEXTURE_PRESETS {
+            let selected = finish.texture_preset.as_deref() == Some(*id);
+            if ui.selectable_label(selected, *label).clicked() {
+                let mut next = finish.clone();
+                next.texture_preset = Some((*id).to_string());
+                workspace.set_surface_finish(room_id, kind, next);
+            }
+        }
+        if ui
+            .selectable_label(finish.texture_preset.is_none(), "None")
+            .clicked()
+        {
+            let mut next = finish.clone();
+            next.texture_preset = None;
+            workspace.set_surface_finish(room_id, kind, next);
+        }
+    });
+
+    ui.add_space(4.0);
+    ui.label("Custom texture");
+    ui.horizontal(|ui| {
+        if ui
+            .button("Upload…")
+            .on_hover_text("PNG or JPG texture for this surface")
+            .clicked()
+        {
+            if let Some((mime, data)) = pick_texture_bytes() {
+                let asset_id = workspace.add_texture(mime, data);
+                let mut next = finish.clone();
+                next.texture_asset_id = Some(asset_id);
+                workspace.set_surface_finish(room_id, kind, next);
+            }
+        }
+        if finish.texture_asset_id.is_some()
+            && ui.small_button("Clear texture").clicked()
+        {
+            let mut next = finish.clone();
+            next.texture_asset_id = None;
+            workspace.set_surface_finish(room_id, kind, next);
+        }
+    });
+    if let Some(id) = &finish.texture_asset_id {
+        ui.weak(format!("Texture: {id}"));
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn pick_texture_bytes() -> Option<(String, Vec<u8>)> {
+    let path = rfd::FileDialog::new()
+        .add_filter("Images", &["png", "jpg", "jpeg"])
+        .pick_file()?;
+    let data = std::fs::read(&path).ok()?;
+    let mime = match path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "jpg" | "jpeg" => "image/jpeg".into(),
+        _ => "image/png".into(),
+    };
+    Some((mime, data))
+}
+
+#[cfg(target_arch = "wasm32")]
+fn pick_texture_bytes() -> Option<(String, Vec<u8>)> {
+    // Async browser picker fills PENDING_TEXTURES; apply on the next UI frame.
+    begin_browser_texture_pick();
+    take_pending_texture()
+}
+
+#[cfg(target_arch = "wasm32")]
+thread_local! {
+    static PENDING_TEXTURES: std::cell::RefCell<Vec<(String, Vec<u8>)>> =
+        std::cell::RefCell::new(Vec::new());
+}
+
+#[cfg(target_arch = "wasm32")]
+fn take_pending_texture() -> Option<(String, Vec<u8>)> {
+    PENDING_TEXTURES.with(|q| q.borrow_mut().pop())
+}
+
+#[cfg(target_arch = "wasm32")]
+fn begin_browser_texture_pick() {
+    use wasm_bindgen::JsCast;
+    use wasm_bindgen::closure::Closure;
+    use web_sys::HtmlInputElement;
+
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    let Some(document) = window.document() else {
+        return;
+    };
+    let Ok(input) = document.create_element("input") else {
+        return;
+    };
+    let Ok(input) = input.dyn_into::<HtmlInputElement>() else {
+        return;
+    };
+    input.set_type("file");
+    input.set_accept("image/png,image/jpeg,image/jpg");
+
+    let input_clone = input.clone();
+    let onchange = Closure::<dyn FnMut(web_sys::Event)>::wrap(Box::new(move |_evt| {
+        let Some(file) = input_clone.files().and_then(|files| files.get(0)) else {
+            return;
+        };
+        let mime = file.type_();
+        let mime = if mime.is_empty() {
+            "image/png".to_string()
+        } else {
+            mime
+        };
+        let reader = web_sys::FileReader::new().ok();
+        let Some(reader) = reader else {
+            return;
+        };
+        let reader_clone = reader.clone();
+        let mime_clone = mime.clone();
+        let onload = Closure::<dyn FnMut(web_sys::Event)>::wrap(Box::new(move |_e| {
+            if let Ok(result) = reader_clone.result() {
+                if let Some(buffer) = result.dyn_ref::<js_sys::ArrayBuffer>() {
+                    let bytes = js_sys::Uint8Array::new(buffer).to_vec();
+                    PENDING_TEXTURES.with(|q| q.borrow_mut().push((mime_clone.clone(), bytes)));
+                }
+            }
+        }));
+        reader.set_onload(Some(onload.as_ref().unchecked_ref()));
+        onload.forget();
+        let _ = reader.read_as_array_buffer(&file);
+    }));
+    input.set_onchange(Some(onchange.as_ref().unchecked_ref()));
+    onchange.forget();
+    input.click();
 }
 
 fn furnish_stage_panel(

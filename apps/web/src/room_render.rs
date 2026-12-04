@@ -1,17 +1,22 @@
-//! Sync domain rooms & architectural plan solids → Bevy floor/wall meshes.
+//! Sync domain rooms & architectural plan solids → Bevy floor/wall/ceiling meshes.
 //! When `workspace.plan_solids` is present, extrudes exact CAD/AI wall segments and floor slabs
 //! (supporting open-plan passages, partial partition walls, and recessed rooms).
 //! Wall cutaway hides only EXTERIOR perimeter walls facing the camera in 3D so interior partitions remain visible.
 
 use bevy::prelude::*;
-use domain::RoomId;
+use domain::{RoomId, SurfaceKind, WallSide};
 use editor::ViewMode;
 use floorplan::{build_plan_solid_meshes, build_room_meshes_with_neighbors};
 use geometry::WallFace;
+use std::collections::HashMap;
 
 use crate::MainCamera;
 use crate::camera::OrbitCamera;
 use crate::mesh_convert::mesh_data_to_bevy;
+use crate::surface_materials::{
+    decode_texture_image, finish_to_material, wall_face_to_side, wall_side_to_kind,
+};
+use crate::workflow::{WorkflowStage, WorkflowState};
 use crate::workspace::Workspace;
 
 #[derive(Component)]
@@ -21,7 +26,16 @@ pub struct RoomVisual {
 }
 
 #[derive(Component)]
+pub struct SurfacePickTarget {
+    pub room_id: RoomId,
+    pub kind: SurfaceKind,
+}
+
+#[derive(Component)]
 struct RoomFloorPart;
+
+#[derive(Component)]
+pub(crate) struct RoomCeilingPart;
 
 #[derive(Component)]
 pub(crate) struct RoomWallPart {
@@ -36,47 +50,42 @@ pub(crate) struct PlanSolidVisual;
 #[derive(Resource, Default)]
 pub(crate) struct RenderedGeometryEpoch(u64);
 
+#[derive(Resource, Default)]
+pub(crate) struct RenderedMaterialsEpoch(u64);
+
+#[derive(Resource, Default)]
+pub(crate) struct TextureHandleCache {
+    pub handles: HashMap<String, Handle<Image>>,
+}
+
 #[derive(Resource, Clone)]
 pub(crate) struct RoomMaterials {
-    floors: Vec<Handle<StandardMaterial>>,
-    wall: Handle<StandardMaterial>,
     wall_cap: Handle<StandardMaterial>,
     door_frame: Handle<StandardMaterial>,
     door_leaf: Handle<StandardMaterial>,
     window_glass: Handle<StandardMaterial>,
+    /// Fallback when a finish material is missing.
+    default_wall: Handle<StandardMaterial>,
+    default_floor: Handle<StandardMaterial>,
 }
-
-const FLOOR_PALETTE: [[f32; 3]; 6] = [
-    [0.72, 0.64, 0.52],
-    [0.62, 0.68, 0.70],
-    [0.68, 0.62, 0.58],
-    [0.58, 0.66, 0.58],
-    [0.70, 0.66, 0.72],
-    [0.66, 0.60, 0.52],
-];
 
 pub fn setup_room_materials(
     mut commands: Commands,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    let floors = FLOOR_PALETTE
-        .iter()
-        .map(|rgb| {
-            materials.add(StandardMaterial {
-                base_color: Color::srgb(rgb[0], rgb[1], rgb[2]),
-                perceptual_roughness: 0.88,
-                metallic: 0.0,
-                reflectance: 0.2,
-                cull_mode: None,
-                double_sided: true,
-                ..default()
-            })
-        })
-        .collect();
-    let wall = materials.add(StandardMaterial {
+    let default_wall = materials.add(StandardMaterial {
         base_color: Color::srgb(0.92, 0.92, 0.94),
         perceptual_roughness: 0.78,
         metallic: 0.0,
+        cull_mode: None,
+        double_sided: true,
+        ..default()
+    });
+    let default_floor = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.72, 0.64, 0.52),
+        perceptual_roughness: 0.88,
+        metallic: 0.0,
+        reflectance: 0.2,
         cull_mode: None,
         double_sided: true,
         ..default()
@@ -111,14 +120,16 @@ pub fn setup_room_materials(
         ..default()
     });
     commands.insert_resource(RoomMaterials {
-        floors,
-        wall,
         wall_cap,
         door_frame,
         door_leaf,
         window_glass,
+        default_wall,
+        default_floor,
     });
     commands.init_resource::<RenderedGeometryEpoch>();
+    commands.init_resource::<RenderedMaterialsEpoch>();
+    commands.init_resource::<TextureHandleCache>();
 }
 
 fn layout_bounds(workspace: &Workspace) -> (f32, f32, f32, f32) {
@@ -147,12 +158,107 @@ fn layout_bounds(workspace: &Workspace) -> (f32, f32, f32, f32) {
     }
 }
 
+fn ensure_texture_handles(
+    workspace: &Workspace,
+    cache: &mut TextureHandleCache,
+    images: &mut Assets<Image>,
+) {
+    // Drop handles for removed textures
+    cache.handles.retain(|id, _| workspace.textures.contains_key(id));
+    for (id, tex) in &workspace.textures {
+        if cache.handles.contains_key(id) {
+            continue;
+        }
+        if let Some(image) = decode_texture_image(tex) {
+            cache.handles.insert(id.clone(), images.add(image));
+        }
+    }
+}
+
+fn material_for_finish(
+    workspace: &Workspace,
+    room_id: RoomId,
+    kind: SurfaceKind,
+    materials: &mut Assets<StandardMaterial>,
+    images: &Assets<Image>,
+    texture_cache: &TextureHandleCache,
+    fallback: &Handle<StandardMaterial>,
+) -> Handle<StandardMaterial> {
+    let Some(room) = workspace.rooms.iter().find(|r| r.id == room_id) else {
+        return fallback.clone();
+    };
+    let finish = room.surface_finish(kind);
+    let highlighted = workspace.editor.selected_room == Some(room_id)
+        && workspace.editor.selected_surface == Some(kind);
+    materials.add(finish_to_material(
+        finish,
+        images,
+        &texture_cache.handles,
+        highlighted,
+    ))
+}
+
+fn map_plan_wall_to_surface(
+    workspace: &Workspace,
+    start: glam::Vec2,
+    end: glam::Vec2,
+) -> Option<(RoomId, SurfaceKind)> {
+    let mid = (start + end) * 0.5;
+    let dx = (end.x - start.x).abs();
+    let dz = (end.y - start.y).abs();
+    let side = if dx >= dz {
+        // Horizontal wall along X → faces North/South
+        let mut best: Option<(RoomId, f32, WallSide)> = None;
+        for room in &workspace.rooms {
+            let rz0 = room.origin_z - room.depth * 0.5;
+            let rz1 = room.origin_z + room.depth * 0.5;
+            let d_south = (mid.y - rz0).abs();
+            let d_north = (mid.y - rz1).abs();
+            let (side, dist) = if d_south <= d_north {
+                (WallSide::South, d_south)
+            } else {
+                (WallSide::North, d_north)
+            };
+            if dist < 0.6 {
+                if best.map(|(_, d, _)| dist < d).unwrap_or(true) {
+                    best = Some((room.id, dist, side));
+                }
+            }
+        }
+        best.map(|(id, _, side)| (id, wall_side_to_kind(side)))
+    } else {
+        let mut best: Option<(RoomId, f32, WallSide)> = None;
+        for room in &workspace.rooms {
+            let rx0 = room.origin_x - room.width * 0.5;
+            let rx1 = room.origin_x + room.width * 0.5;
+            let d_west = (mid.x - rx0).abs();
+            let d_east = (mid.x - rx1).abs();
+            let (side, dist) = if d_west <= d_east {
+                (WallSide::West, d_west)
+            } else {
+                (WallSide::East, d_east)
+            };
+            if dist < 0.6 {
+                if best.map(|(_, d, _)| dist < d).unwrap_or(true) {
+                    best = Some((room.id, dist, side));
+                }
+            }
+        }
+        best.map(|(id, _, side)| (id, wall_side_to_kind(side)))
+    };
+    side
+}
+
 pub fn sync_room_geometry(
     mut commands: Commands,
     workspace: Res<Workspace>,
     mut epoch: ResMut<RenderedGeometryEpoch>,
-    materials: Res<RoomMaterials>,
+    mut mat_epoch: ResMut<RenderedMaterialsEpoch>,
+    materials_res: Res<RoomMaterials>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
     mut meshes: ResMut<Assets<Mesh>>,
+    mut images: ResMut<Assets<Image>>,
+    mut texture_cache: ResMut<TextureHandleCache>,
     existing_rooms: Query<Entity, With<RoomVisual>>,
     existing_solids: Query<Entity, With<PlanSolidVisual>>,
 ) {
@@ -160,6 +266,9 @@ pub fn sync_room_geometry(
         return;
     }
     epoch.0 = workspace.geometry_epoch;
+    mat_epoch.0 = workspace.materials_epoch;
+
+    ensure_texture_handles(&workspace, &mut texture_cache, &mut images);
 
     for entity in &existing_rooms {
         commands.entity(entity).despawn();
@@ -182,11 +291,24 @@ pub fn sync_room_geometry(
             continue;
         };
 
-        let floor_mat = materials
-            .floors
-            .get(index % materials.floors.len())
-            .cloned()
-            .unwrap_or_else(|| materials.floors[0].clone());
+        let floor_mat = material_for_finish(
+            &workspace,
+            room.id,
+            SurfaceKind::Floor,
+            &mut materials,
+            &images,
+            &texture_cache,
+            &materials_res.default_floor,
+        );
+        let ceiling_mat = material_for_finish(
+            &workspace,
+            room.id,
+            SurfaceKind::Ceiling,
+            &mut materials,
+            &images,
+            &texture_cache,
+            &materials_res.default_wall,
+        );
 
         let root = commands
             .spawn((
@@ -207,9 +329,28 @@ pub fn sync_room_geometry(
             parent.spawn((
                 Name::new("Floor"),
                 RoomFloorPart,
+                SurfacePickTarget {
+                    room_id: room.id,
+                    kind: SurfaceKind::Floor,
+                },
                 Mesh3d(floor_mesh),
                 MeshMaterial3d(floor_mat),
                 Transform::from_xyz(0.0, 0.002 * (index as f32), 0.0),
+            ));
+
+            let ceiling_mesh = meshes.add(mesh_data_to_bevy(&built.ceiling));
+            // Hidden by default — `sync_ceiling_visibility` shows them only in Decorate.
+            parent.spawn((
+                Name::new("Ceiling"),
+                RoomCeilingPart,
+                SurfacePickTarget {
+                    room_id: room.id,
+                    kind: SurfaceKind::Ceiling,
+                },
+                Mesh3d(ceiling_mesh),
+                MeshMaterial3d(ceiling_mat),
+                Transform::default(),
+                Visibility::Hidden,
             ));
 
             if !use_plan_walls {
@@ -221,12 +362,26 @@ pub fn sync_room_geometry(
                         WallFace::East if (rx1 - max_x).abs() <= eps => Some(Vec3::X),
                         _ => None,
                     };
+                    let kind = wall_side_to_kind(wall_face_to_side(*face));
+                    let wall_mat = material_for_finish(
+                        &workspace,
+                        room.id,
+                        kind,
+                        &mut materials,
+                        &images,
+                        &texture_cache,
+                        &materials_res.default_wall,
+                    );
                     let handle = meshes.add(mesh_data_to_bevy(wall_mesh));
                     parent.spawn((
                         Name::new(format!("Wall:{face:?}")),
                         RoomWallPart { exterior_outward },
+                        SurfacePickTarget {
+                            room_id: room.id,
+                            kind,
+                        },
                         Mesh3d(handle),
-                        MeshMaterial3d(materials.wall.clone()),
+                        MeshMaterial3d(wall_mat),
                         Transform::default(),
                         Visibility::Inherited,
                     ));
@@ -269,12 +424,32 @@ pub fn sync_room_geometry(
                     };
 
                     let handle = meshes.add(mesh_data_to_bevy(wall_mesh));
+                    let surface = map_plan_wall_to_surface(
+                        &workspace,
+                        wall_spec.start,
+                        wall_spec.end,
+                    );
+                    let wall_mat = if let Some((room_id, kind)) = surface {
+                        material_for_finish(
+                            &workspace,
+                            room_id,
+                            kind,
+                            &mut materials,
+                            &images,
+                            &texture_cache,
+                            &materials_res.default_wall,
+                        )
+                    } else {
+                        materials_res.default_wall.clone()
+                    };
 
                     // Prepare architectural dark top-of-wall cap + 3D door frames/leaves and window panes
                     let wall_vec = wall_spec.end - wall_spec.start;
                     let wall_len = wall_vec.length();
-                    let mut opening_parts: Vec<(Handle<Mesh>, Handle<StandardMaterial>, Transform)> = Vec::new();
-                    let mut cap_entry: Option<(Handle<Mesh>, Handle<StandardMaterial>, Transform)> = None;
+                    let mut opening_parts: Vec<(Handle<Mesh>, Handle<StandardMaterial>, Transform)> =
+                        Vec::new();
+                    let mut cap_entry: Option<(Handle<Mesh>, Handle<StandardMaterial>, Transform)> =
+                        None;
 
                     if wall_len > 0.05 {
                         let dir2 = wall_vec / wall_len;
@@ -286,14 +461,14 @@ pub fn sync_room_geometry(
                         ));
                         cap_entry = Some((
                             cap_mesh,
-                            materials.wall_cap.clone(),
+                            materials_res.wall_cap.clone(),
                             Transform::from_xyz(mid.x, wall_spec.height + 0.012, mid.y)
                                 .with_rotation(Quat::from_rotation_y(yaw)),
                         ));
 
-                        let wall_frame = materials.door_frame.clone();
-                        let door_leaf_mat = materials.door_leaf.clone();
-                        let glass_mat = materials.window_glass.clone();
+                        let wall_frame = materials_res.door_frame.clone();
+                        let door_leaf_mat = materials_res.door_leaf.clone();
+                        let glass_mat = materials_res.window_glass.clone();
                         let start = wall_spec.start;
                         let thickness = wall_spec.thickness;
 
@@ -303,7 +478,6 @@ pub fn sync_room_geometry(
                             let post_t = 0.045_f32;
                             let frame_depth = thickness + 0.02;
 
-                            // Left jamb, right jamb, and top header frame
                             let jamb_h = o.height;
                             let jamb_y = o.sill + jamb_h * 0.5;
                             let left2 = start + dir2 * (o.along + post_t * 0.5);
@@ -325,13 +499,17 @@ pub fn sync_room_geometry(
                             opening_parts.push((
                                 header_mesh,
                                 wall_frame.clone(),
-                                Transform::from_xyz(center2.x, o.sill + o.height - post_t * 0.5, center2.y)
-                                    .with_rotation(Quat::from_rotation_y(yaw)),
+                                Transform::from_xyz(
+                                    center2.x,
+                                    o.sill + o.height - post_t * 0.5,
+                                    center2.y,
+                                )
+                                .with_rotation(Quat::from_rotation_y(yaw)),
                             ));
 
                             if o.sill < 0.05 && o.width < 1.25 {
-                                // Single interior/entrance door: wooden threshold + slightly ajar door leaf (18 deg)
-                                let thresh_mesh = meshes.add(Cuboid::new(o.width, 0.018, frame_depth));
+                                let thresh_mesh =
+                                    meshes.add(Cuboid::new(o.width, 0.018, frame_depth));
                                 opening_parts.push((
                                     thresh_mesh,
                                     door_leaf_mat.clone(),
@@ -353,21 +531,33 @@ pub fn sync_room_geometry(
                                         .with_rotation(Quat::from_rotation_y(swing_angle)),
                                 ));
                             } else {
-                                // Window or wide glazed balcony door: sill/bottom rail + central mullion + glass pane
-                                let sill_mesh = meshes.add(Cuboid::new(o.width, post_t, frame_depth));
+                                let sill_mesh =
+                                    meshes.add(Cuboid::new(o.width, post_t, frame_depth));
                                 opening_parts.push((
                                     sill_mesh,
                                     wall_frame.clone(),
-                                    Transform::from_xyz(center2.x, o.sill + post_t * 0.5, center2.y)
-                                        .with_rotation(Quat::from_rotation_y(yaw)),
+                                    Transform::from_xyz(
+                                        center2.x,
+                                        o.sill + post_t * 0.5,
+                                        center2.y,
+                                    )
+                                    .with_rotation(Quat::from_rotation_y(yaw)),
                                 ));
                                 if o.width >= 1.2 {
-                                    let mullion_mesh = meshes.add(Cuboid::new(post_t * 0.8, o.height, frame_depth * 0.8));
+                                    let mullion_mesh = meshes.add(Cuboid::new(
+                                        post_t * 0.8,
+                                        o.height,
+                                        frame_depth * 0.8,
+                                    ));
                                     opening_parts.push((
                                         mullion_mesh,
                                         wall_frame.clone(),
-                                        Transform::from_xyz(center2.x, o.sill + o.height * 0.5, center2.y)
-                                            .with_rotation(Quat::from_rotation_y(yaw)),
+                                        Transform::from_xyz(
+                                            center2.x,
+                                            o.sill + o.height * 0.5,
+                                            center2.y,
+                                        )
+                                        .with_rotation(Quat::from_rotation_y(yaw)),
                                     ));
                                 }
                                 let pane_mesh = meshes.add(Cuboid::new(
@@ -378,38 +568,43 @@ pub fn sync_room_geometry(
                                 opening_parts.push((
                                     pane_mesh,
                                     glass_mat.clone(),
-                                    Transform::from_xyz(center2.x, o.sill + o.height * 0.5, center2.y)
-                                        .with_rotation(Quat::from_rotation_y(yaw)),
+                                    Transform::from_xyz(
+                                        center2.x,
+                                        o.sill + o.height * 0.5,
+                                        center2.y,
+                                    )
+                                    .with_rotation(Quat::from_rotation_y(yaw)),
                                 ));
                             }
                         }
                     }
 
-                    parent
-                        .spawn((
-                            Name::new(format!("SolidWall:{i}")),
-                            RoomWallPart { exterior_outward },
-                            Mesh3d(handle),
-                            MeshMaterial3d(materials.wall.clone()),
-                            Transform::default(),
-                            Visibility::Inherited,
-                        ))
-                        .with_children(|wparent| {
-                            if let Some((cap_m, cap_mat, cap_tf)) = cap_entry {
-                                wparent.spawn((
-                                    Name::new("WallCap"),
-                                    Mesh3d(cap_m),
-                                    MeshMaterial3d(cap_mat),
-                                    cap_tf,
-                                ));
-                            }
-                            for (m, mat, tf) in opening_parts {
-                                wparent.spawn((Mesh3d(m), MeshMaterial3d(mat), tf));
-                            }
-                        });
+                    let mut wall_entity = parent.spawn((
+                        Name::new(format!("SolidWall:{i}")),
+                        RoomWallPart { exterior_outward },
+                        Mesh3d(handle),
+                        MeshMaterial3d(wall_mat),
+                        Transform::default(),
+                        Visibility::Inherited,
+                    ));
+                    if let Some((room_id, kind)) = surface {
+                        wall_entity.insert(SurfacePickTarget { room_id, kind });
+                    }
+                    wall_entity.with_children(|wparent| {
+                        if let Some((cap_m, cap_mat, cap_tf)) = cap_entry {
+                            wparent.spawn((
+                                Name::new("WallCap"),
+                                Mesh3d(cap_m),
+                                MeshMaterial3d(cap_mat),
+                                cap_tf,
+                            ));
+                        }
+                        for (m, mat, tf) in opening_parts {
+                            wparent.spawn((Mesh3d(m), MeshMaterial3d(mat), tf));
+                        }
+                    });
                 }
 
-                // Continuous rectangular base floor under the entire apartment footprint
                 let base_w = (max_x - min_x).max(1.0);
                 let base_d = (max_z - min_z).max(1.0);
                 let base_mesh = meshes.add(Cuboid::new(base_w, 0.02, base_d));
@@ -417,7 +612,7 @@ pub fn sync_room_geometry(
                     Name::new("BaseApartmentSlab"),
                     RoomFloorPart,
                     Mesh3d(base_mesh),
-                    MeshMaterial3d(materials.floors[0].clone()),
+                    MeshMaterial3d(materials_res.default_floor.clone()),
                     Transform::from_xyz(
                         (min_x + max_x) * 0.5,
                         -0.012,
@@ -426,6 +621,57 @@ pub fn sync_room_geometry(
                 ));
             });
         }
+    }
+}
+
+/// Update materials when finishes / selection highlight change (no remesh).
+pub fn sync_surface_materials(
+    workspace: Res<Workspace>,
+    mut epoch: ResMut<RenderedMaterialsEpoch>,
+    materials_res: Res<RoomMaterials>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut images: ResMut<Assets<Image>>,
+    mut texture_cache: ResMut<TextureHandleCache>,
+    mut surfaces: Query<(&SurfacePickTarget, &mut MeshMaterial3d<StandardMaterial>)>,
+) {
+    if workspace.materials_epoch == epoch.0 {
+        return;
+    }
+    epoch.0 = workspace.materials_epoch;
+
+    ensure_texture_handles(&workspace, &mut texture_cache, &mut images);
+
+    for (target, mut mat) in &mut surfaces {
+        let handle = material_for_finish(
+            &workspace,
+            target.room_id,
+            target.kind,
+            &mut materials,
+            &images,
+            &texture_cache,
+            if matches!(target.kind, SurfaceKind::Floor) {
+                &materials_res.default_floor
+            } else {
+                &materials_res.default_wall
+            },
+        );
+        mat.0 = handle;
+    }
+}
+
+/// Ceilings are only visible in Decorate so they do not block Layout / Furnish views.
+pub fn sync_ceiling_visibility(
+    workflow: Res<WorkflowState>,
+    mut ceilings: Query<&mut Visibility, With<RoomCeilingPart>>,
+) {
+    let show = workflow.stage == WorkflowStage::Decorate && workflow.show_ceilings;
+    let visibility = if show {
+        Visibility::Inherited
+    } else {
+        Visibility::Hidden
+    };
+    for mut vis in &mut ceilings {
+        *vis = visibility;
     }
 }
 

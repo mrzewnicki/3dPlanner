@@ -82,6 +82,35 @@ pub fn build_floor_mesh(spec: &RectangularRoomSpec) -> Result<MeshData, Geometry
     Ok(mesh)
 }
 
+/// Build a ceiling slab at `Y = height` (interior underside faces −Y).
+pub fn build_ceiling_mesh(spec: &RectangularRoomSpec) -> Result<MeshData, GeometryError> {
+    spec.validate()?;
+    let hw = spec.width * 0.5;
+    let hd = spec.depth * 0.5;
+    let y = spec.height;
+    let mut mesh = MeshData::new();
+
+    // Underside visible from inside the room.
+    mesh.push_quad(
+        Vec3::new(-hw, y, hd),
+        Vec3::new(hw, y, hd),
+        Vec3::new(hw, y, -hd),
+        Vec3::new(-hw, y, -hd),
+        -Vec3::Y,
+    );
+    // Thin top so the slab has volume when viewed from above.
+    let yt = y + 0.02;
+    mesh.push_quad(
+        Vec3::new(-hw, yt, -hd),
+        Vec3::new(hw, yt, -hd),
+        Vec3::new(hw, yt, hd),
+        Vec3::new(-hw, yt, hd),
+        Vec3::Y,
+    );
+
+    Ok(mesh)
+}
+
 /// Build a single wall (inner + outer faces, with opening cutouts).
 pub fn build_wall_mesh(
     spec: &RectangularRoomSpec,

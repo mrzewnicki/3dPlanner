@@ -1,5 +1,6 @@
 use crate::ids::{ProjectId, RoomId};
 use crate::opening::{Opening, OpeningKind, WallSide};
+use crate::surface::{RoomFinishes, SurfaceFinish, SurfaceKind};
 use crate::{Timestamp, now_utc};
 use serde::{Deserialize, Serialize};
 
@@ -23,6 +24,9 @@ pub struct Room {
     pub origin_x: f32,
     pub origin_z: f32,
     pub openings: Vec<Opening>,
+    /// Floor / ceiling / wall finishes (Decorate stage).
+    #[serde(default)]
+    pub finishes: RoomFinishes,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
@@ -50,9 +54,19 @@ impl Room {
             origin_x: 0.0,
             origin_z: 0.0,
             openings: Vec::new(),
+            finishes: RoomFinishes::default(),
             created_at: now,
             updated_at: now,
         }
+    }
+
+    pub fn surface_finish(&self, kind: SurfaceKind) -> &SurfaceFinish {
+        self.finishes.get(kind)
+    }
+
+    pub fn set_surface_finish(&mut self, kind: SurfaceKind, finish: SurfaceFinish) {
+        self.finishes.set(kind, finish);
+        self.touch();
     }
 
     pub fn with_origin(mut self, x: f32, z: f32) -> Self {

@@ -1,14 +1,16 @@
 //! Mouse picking, multi-select, floor-plane drag, Escape / shortcuts.
+//! Decorate stage picks architectural surfaces instead of furniture.
 
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use collision::{furniture_floor_aabb, ray_floor_hit};
-use domain::EntityId;
+use domain::{EntityId, SurfaceKind, WallSide};
 use editor::ViewMode;
 use glam::Vec2;
 use std::f32::consts::FRAC_PI_2;
 
 use crate::MainCamera;
+use crate::workflow::{WorkflowStage, WorkflowState};
 use crate::workspace::Workspace;
 
 #[derive(Resource, Default)]
@@ -20,12 +22,18 @@ pub struct DragSession {
     pub starts: Vec<(EntityId, glam::Vec3)>,
 }
 
-pub fn handle_editor_shortcuts(keys: Res<ButtonInput<KeyCode>>, mut workspace: ResMut<Workspace>) {
+pub fn handle_editor_shortcuts(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut workspace: ResMut<Workspace>,
+    workflow: Res<WorkflowState>,
+) {
     let ctrl = keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
     let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
 
     if keys.just_pressed(KeyCode::Escape) {
         workspace.clear_furniture_selection();
+        workspace.editor.clear_surface_selection();
+        workspace.mark_materials_dirty();
     }
     if ctrl && keys.just_pressed(KeyCode::KeyZ) {
         if shift {
@@ -37,13 +45,15 @@ pub fn handle_editor_shortcuts(keys: Res<ButtonInput<KeyCode>>, mut workspace: R
     if ctrl && keys.just_pressed(KeyCode::KeyY) {
         workspace.redo();
     }
-    if keys.just_pressed(KeyCode::Delete) || keys.just_pressed(KeyCode::Backspace) {
+    if workflow.stage == WorkflowStage::Furnish
+        && (keys.just_pressed(KeyCode::Delete) || keys.just_pressed(KeyCode::Backspace))
+    {
         workspace.delete_selected_furniture();
     }
-    if keys.just_pressed(KeyCode::KeyQ) {
+    if workflow.stage == WorkflowStage::Furnish && keys.just_pressed(KeyCode::KeyQ) {
         workspace.rotate_selected_by(FRAC_PI_2);
     }
-    if keys.just_pressed(KeyCode::KeyE) {
+    if workflow.stage == WorkflowStage::Furnish && keys.just_pressed(KeyCode::KeyE) {
         workspace.rotate_selected_by(-FRAC_PI_2);
     }
     if keys.just_pressed(KeyCode::Digit2) {
@@ -64,6 +74,7 @@ pub fn handle_pick_and_drag(
     cameras: Query<(&Camera, &GlobalTransform), With<MainCamera>>,
     mut workspace: ResMut<Workspace>,
     mut drag: ResMut<DragSession>,
+    workflow: Res<WorkflowState>,
 ) {
     let Ok(window) = windows.single() else {
         return;
@@ -79,6 +90,24 @@ pub fn handle_pick_and_drag(
     };
     let origin = glam::Vec3::new(ray.origin.x, ray.origin.y, ray.origin.z);
     let direction = glam::Vec3::new(ray.direction.x, ray.direction.y, ray.direction.z);
+
+    if workflow.stage == WorkflowStage::Decorate {
+        if buttons.just_pressed(MouseButton::Left) {
+            if let Some((room_id, kind)) = pick_surface(&workspace, origin, direction) {
+                workspace.select_surface(room_id, kind);
+            }
+        }
+        drag.active = false;
+        drag.starts.clear();
+        return;
+    }
+
+    if workflow.stage != WorkflowStage::Furnish {
+        drag.active = false;
+        drag.starts.clear();
+        return;
+    }
+
     let Some(floor_hit) = ray_floor_hit(origin, direction) else {
         return;
     };
@@ -93,7 +122,6 @@ pub fn handle_pick_and_drag(
             } else if !workspace.editor.is_furniture_selected(id) {
                 workspace.select_furniture(id);
             }
-            // Already selected + no shift: keep multi-selection for group drag.
             begin_drag(&workspace, &mut drag, floor_bevy);
         } else {
             if !shift {
@@ -180,12 +208,8 @@ fn pick_furniture_id(
         let hw = f.dimensions.x * 0.5;
         let hh = f.dimensions.y;
         let hd = f.dimensions.z * 0.5;
-        let min = glam::Vec3::new(f.position.x - hw - 0.15, 0.0, f.position.z - hd - 0.15);
-        let max = glam::Vec3::new(
-            f.position.x + hw + 0.15,
-            hh.max(0.05),
-            f.position.z + hd + 0.15,
-        );
+        let min = glam::Vec3::new(f.position.x - hw, 0.0, f.position.z - hd);
+        let max = glam::Vec3::new(f.position.x + hw, hh, f.position.z + hd);
         if let Some(t) = ray_aabb_t(origin, direction, min, max) {
             if best.map(|(_, bt)| t < bt).unwrap_or(true) {
                 best = Some((f.id, t));
@@ -196,91 +220,246 @@ fn pick_furniture_id(
         return Some(id);
     }
 
-    let p = Vec2::new(floor_hit.x, floor_hit.z);
-    let mut hit: Option<EntityId> = None;
+    let hit2 = Vec2::new(floor_hit.x, floor_hit.z);
     for f in &workspace.furniture {
-        if furniture_floor_aabb(f).contains_point(p) {
-            hit = Some(f.id);
+        if furniture_floor_aabb(f).contains_point(hit2) {
+            return Some(f.id);
         }
     }
-    hit
+    None
+}
+
+fn pick_surface(
+    workspace: &Workspace,
+    origin: glam::Vec3,
+    direction: glam::Vec3,
+) -> Option<(domain::RoomId, SurfaceKind)> {
+    let mut best: Option<(domain::RoomId, SurfaceKind, f32)> = None;
+
+    for room in &workspace.rooms {
+        let rx0 = room.origin_x - room.width * 0.5;
+        let rx1 = room.origin_x + room.width * 0.5;
+        let rz0 = room.origin_z - room.depth * 0.5;
+        let rz1 = room.origin_z + room.depth * 0.5;
+
+        // Floor Y = 0
+        if let Some(t) = ray_plane_y(origin, direction, 0.0) {
+            let p = origin + direction * t;
+            if p.x >= rx0 && p.x <= rx1 && p.z >= rz0 && p.z <= rz1 && t > 0.0 {
+                consider(&mut best, room.id, SurfaceKind::Floor, t);
+            }
+        }
+        // Ceiling
+        if let Some(t) = ray_plane_y(origin, direction, room.height) {
+            let p = origin + direction * t;
+            if p.x >= rx0 && p.x <= rx1 && p.z >= rz0 && p.z <= rz1 && t > 0.0 {
+                consider(&mut best, room.id, SurfaceKind::Ceiling, t);
+            }
+        }
+        // Walls as thin planes at room bounds
+        for (side, plane_axis, plane_val, along_a0, along_a1, height) in [
+            (
+                WallSide::South,
+                'z',
+                rz0,
+                rx0,
+                rx1,
+                room.height,
+            ),
+            (
+                WallSide::North,
+                'z',
+                rz1,
+                rx0,
+                rx1,
+                room.height,
+            ),
+            (
+                WallSide::West,
+                'x',
+                rx0,
+                rz0,
+                rz1,
+                room.height,
+            ),
+            (
+                WallSide::East,
+                'x',
+                rx1,
+                rz0,
+                rz1,
+                room.height,
+            ),
+        ] {
+            if let Some(t) = match plane_axis {
+                'z' => ray_plane_z(origin, direction, plane_val),
+                _ => ray_plane_x(origin, direction, plane_val),
+            } {
+                let p = origin + direction * t;
+                let along = if plane_axis == 'z' { p.x } else { p.z };
+                if t > 0.0 && along >= along_a0 && along <= along_a1 && p.y >= 0.0 && p.y <= height {
+                    consider(
+                        &mut best,
+                        room.id,
+                        SurfaceKind::Wall(side),
+                        t,
+                    );
+                }
+            }
+        }
+    }
+
+    best.map(|(id, kind, _)| (id, kind))
+}
+
+fn consider(
+    best: &mut Option<(domain::RoomId, SurfaceKind, f32)>,
+    room_id: domain::RoomId,
+    kind: SurfaceKind,
+    t: f32,
+) {
+    if best.map(|(_, _, bt)| t < bt).unwrap_or(true) {
+        *best = Some((room_id, kind, t));
+    }
+}
+
+fn ray_plane_y(origin: glam::Vec3, dir: glam::Vec3, y: f32) -> Option<f32> {
+    if dir.y.abs() < 1e-6 {
+        return None;
+    }
+    Some((y - origin.y) / dir.y)
+}
+
+fn ray_plane_x(origin: glam::Vec3, dir: glam::Vec3, x: f32) -> Option<f32> {
+    if dir.x.abs() < 1e-6 {
+        return None;
+    }
+    Some((x - origin.x) / dir.x)
+}
+
+fn ray_plane_z(origin: glam::Vec3, dir: glam::Vec3, z: f32) -> Option<f32> {
+    if dir.z.abs() < 1e-6 {
+        return None;
+    }
+    Some((z - origin.z) / dir.z)
 }
 
 fn ray_aabb_t(
     origin: glam::Vec3,
-    dir: glam::Vec3,
+    direction: glam::Vec3,
     min: glam::Vec3,
     max: glam::Vec3,
 ) -> Option<f32> {
     let inv = glam::Vec3::new(
-        if dir.x.abs() < 1e-8 {
+        if direction.x.abs() < 1e-8 {
             f32::INFINITY
         } else {
-            1.0 / dir.x
+            1.0 / direction.x
         },
-        if dir.y.abs() < 1e-8 {
+        if direction.y.abs() < 1e-8 {
             f32::INFINITY
         } else {
-            1.0 / dir.y
+            1.0 / direction.y
         },
-        if dir.z.abs() < 1e-8 {
+        if direction.z.abs() < 1e-8 {
             f32::INFINITY
         } else {
-            1.0 / dir.z
+            1.0 / direction.z
         },
     );
-    let t1 = (min.x - origin.x) * inv.x;
-    let t2 = (max.x - origin.x) * inv.x;
-    let t3 = (min.y - origin.y) * inv.y;
-    let t4 = (max.y - origin.y) * inv.y;
-    let t5 = (min.z - origin.z) * inv.z;
-    let t6 = (max.z - origin.z) * inv.z;
-    let tmin = t1.min(t2).max(t3.min(t4)).max(t5.min(t6));
-    let tmax = t1.max(t2).min(t3.max(t4)).min(t5.max(t6));
-    if tmax >= tmin.max(0.0) {
-        Some(tmin.max(0.0))
+    let t0 = (min - origin) * inv;
+    let t1 = (max - origin) * inv;
+    let tmin = t0.min(t1);
+    let tmax = t0.max(t1);
+    let t_enter = tmin.x.max(tmin.y).max(tmin.z);
+    let t_exit = tmax.x.min(tmax.y).min(tmax.z);
+    if t_exit >= t_enter && t_exit >= 0.0 {
+        Some(t_enter.max(0.0))
     } else {
         None
     }
 }
 
-/// Draw selection outlines / yaw guides in the viewport.
-pub fn draw_selection_gizmos(workspace: Res<Workspace>, mut gizmos: Gizmos) {
+pub fn draw_selection_gizmos(mut gizmos: Gizmos, workspace: Res<Workspace>) {
     for f in &workspace.furniture {
         if !workspace.editor.is_furniture_selected(f.id) {
             continue;
         }
-        let aabb = furniture_floor_aabb(f);
+        let hw = f.dimensions.x * 0.5;
+        let hd = f.dimensions.z * 0.5;
         let y = 0.02;
-        let color = Color::srgb(0.15, 0.90, 1.0);
-        let a = Vec3::new(aabb.min.x, y, aabb.min.y);
-        let b = Vec3::new(aabb.max.x, y, aabb.min.y);
-        let c = Vec3::new(aabb.max.x, y, aabb.max.y);
-        let d = Vec3::new(aabb.min.x, y, aabb.max.y);
-        // Floor footprint
-        gizmos.line(a, b, color);
-        gizmos.line(b, c, color);
-        gizmos.line(c, d, color);
-        gizmos.line(d, a, color);
-        let h = f.dimensions.y.max(0.1);
-        // Vertical corners + top ring for clearer 3D selection
-        let a2 = a + Vec3::Y * h;
-        let b2 = b + Vec3::Y * h;
-        let c2 = c + Vec3::Y * h;
-        let d2 = d + Vec3::Y * h;
-        for (p, p2) in [(a, a2), (b, b2), (c, c2), (d, d2)] {
-            gizmos.line(p, p2, color);
+        let c = Color::srgb(0.2, 0.85, 1.0);
+        let corners = [
+            Vec3::new(f.position.x - hw, y, f.position.z - hd),
+            Vec3::new(f.position.x + hw, y, f.position.z - hd),
+            Vec3::new(f.position.x + hw, y, f.position.z + hd),
+            Vec3::new(f.position.x - hw, y, f.position.z + hd),
+        ];
+        for i in 0..4 {
+            gizmos.line(corners[i], corners[(i + 1) % 4], c);
         }
-        gizmos.line(a2, b2, color);
-        gizmos.line(b2, c2, color);
-        gizmos.line(c2, d2, color);
-        gizmos.line(d2, a2, color);
-        let forward = Vec3::new(-f.yaw.sin(), 0.0, -f.yaw.cos());
-        let center = Vec3::new(f.position.x, y + 0.01, f.position.z);
-        gizmos.line(
-            center,
-            center + forward * (f.dimensions.z * 0.5 + 0.25),
-            Color::srgb(1.0, 0.75, 0.2),
-        );
+    }
+
+    if let (Some(room_id), Some(kind)) = (
+        workspace.editor.selected_room,
+        workspace.editor.selected_surface,
+    ) {
+        if let Some(room) = workspace.rooms.iter().find(|r| r.id == room_id) {
+            let c = Color::srgb(0.35, 0.75, 1.0);
+            let rx0 = room.origin_x - room.width * 0.5;
+            let rx1 = room.origin_x + room.width * 0.5;
+            let rz0 = room.origin_z - room.depth * 0.5;
+            let rz1 = room.origin_z + room.depth * 0.5;
+            match kind {
+                SurfaceKind::Floor => {
+                    let y = 0.03;
+                    let corners = [
+                        Vec3::new(rx0, y, rz0),
+                        Vec3::new(rx1, y, rz0),
+                        Vec3::new(rx1, y, rz1),
+                        Vec3::new(rx0, y, rz1),
+                    ];
+                    for i in 0..4 {
+                        gizmos.line(corners[i], corners[(i + 1) % 4], c);
+                    }
+                }
+                SurfaceKind::Ceiling => {
+                    let y = room.height - 0.02;
+                    let corners = [
+                        Vec3::new(rx0, y, rz0),
+                        Vec3::new(rx1, y, rz0),
+                        Vec3::new(rx1, y, rz1),
+                        Vec3::new(rx0, y, rz1),
+                    ];
+                    for i in 0..4 {
+                        gizmos.line(corners[i], corners[(i + 1) % 4], c);
+                    }
+                }
+                SurfaceKind::Wall(side) => {
+                    let (a, b) = match side {
+                        WallSide::South => (
+                            Vec3::new(rx0, 0.0, rz0),
+                            Vec3::new(rx1, room.height, rz0),
+                        ),
+                        WallSide::North => (
+                            Vec3::new(rx0, 0.0, rz1),
+                            Vec3::new(rx1, room.height, rz1),
+                        ),
+                        WallSide::West => (
+                            Vec3::new(rx0, 0.0, rz0),
+                            Vec3::new(rx0, room.height, rz1),
+                        ),
+                        WallSide::East => (
+                            Vec3::new(rx1, 0.0, rz0),
+                            Vec3::new(rx1, room.height, rz1),
+                        ),
+                    };
+                    gizmos.line(a, Vec3::new(b.x, a.y, b.z), c);
+                    gizmos.line(Vec3::new(b.x, a.y, b.z), b, c);
+                    gizmos.line(b, Vec3::new(a.x, b.y, a.z), c);
+                    gizmos.line(Vec3::new(a.x, b.y, a.z), a, c);
+                }
+            }
+        }
     }
 }

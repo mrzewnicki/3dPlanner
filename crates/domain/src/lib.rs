@@ -6,12 +6,14 @@ mod ids;
 mod opening;
 mod project;
 mod room;
+mod surface;
 mod units;
 
 pub use ids::{EntityId, ProjectId, RoomId};
 pub use opening::{Opening, OpeningKind, WallSide};
 pub use project::Project;
 pub use room::{Room, RoomError};
+pub use surface::{RoomFinishes, SurfaceFinish, SurfaceKind};
 pub use units::{COORDINATE_SYSTEM, LengthUnit, METERS_PER_UNIT, UnitsConfig};
 
 use chrono::{DateTime, Utc};

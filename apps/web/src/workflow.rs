@@ -1,4 +1,4 @@
-//! Multi-stage editor pipeline: Import → Layout → Furnish.
+//! Multi-stage editor pipeline: Project → Layout → Decorate → Furnish.
 
 use bevy::prelude::Resource;
 use editor::ViewMode;
@@ -8,8 +8,9 @@ use crate::workspace::Workspace;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum WorkflowStage {
     #[default]
-    Import,
+    Project,
     Layout,
+    Decorate,
     Furnish,
 }
 
@@ -20,22 +21,25 @@ pub struct WorkflowState {
     pub plan_accepted: bool,
     /// True when the scene has rooms ready to review (AI preview or manual).
     pub has_layout_draft: bool,
+    /// Decorate: show ceiling meshes (off by default so they do not block the view).
+    pub show_ceilings: bool,
 }
 
 impl Default for WorkflowState {
     fn default() -> Self {
         Self {
-            stage: WorkflowStage::Import,
+            stage: WorkflowStage::Project,
             plan_accepted: false,
             // Default workspace ships with a Living room — manual path is available.
             has_layout_draft: true,
+            show_ceilings: false,
         }
     }
 }
 
 impl WorkflowState {
-    pub fn go_import(&mut self) {
-        self.stage = WorkflowStage::Import;
+    pub fn go_project(&mut self) {
+        self.stage = WorkflowStage::Project;
     }
 
     pub fn go_layout(&mut self, workspace: &mut Workspace) {
@@ -57,7 +61,7 @@ impl WorkflowState {
         }
         self.plan_accepted = true;
         self.has_layout_draft = true;
-        self.stage = WorkflowStage::Furnish;
+        self.stage = WorkflowStage::Decorate;
         workspace.set_view_mode(ViewMode::Perspective3D);
         true
     }
@@ -65,16 +69,29 @@ impl WorkflowState {
     /// Re-analyze / re-preview invalidates prior acceptance.
     pub fn reset_acceptance(&mut self) {
         self.plan_accepted = false;
-        if self.stage == WorkflowStage::Furnish {
+        if matches!(
+            self.stage,
+            WorkflowStage::Decorate | WorkflowStage::Furnish
+        ) {
             self.stage = WorkflowStage::Layout;
         }
     }
 
-    pub fn try_go_furnish(&mut self) -> bool {
+    pub fn try_go_decorate(&mut self, workspace: &mut Workspace) -> bool {
+        if !self.plan_accepted {
+            return false;
+        }
+        self.stage = WorkflowStage::Decorate;
+        workspace.set_view_mode(ViewMode::Perspective3D);
+        true
+    }
+
+    pub fn try_go_furnish(&mut self, workspace: &mut Workspace) -> bool {
         if !self.plan_accepted {
             return false;
         }
         self.stage = WorkflowStage::Furnish;
+        workspace.set_view_mode(ViewMode::Perspective3D);
         true
     }
 }

@@ -8,8 +8,8 @@ mod wall_segment;
 
 pub use mesh::MeshData;
 pub use room_mesh::{
-    OpeningSpan, RectangularRoomSpec, WallFace, build_all_wall_meshes, build_floor_mesh,
-    build_wall_mesh,
+    OpeningSpan, RectangularRoomSpec, WallFace, build_all_wall_meshes, build_ceiling_mesh,
+    build_floor_mesh, build_wall_mesh,
 };
 pub use wall_segment::{
     WallSolidSpec, build_aabb_solid_mesh, build_polygon_slab_mesh, build_wall_solid_mesh,

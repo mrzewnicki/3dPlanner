@@ -1,6 +1,6 @@
 //! Undo/redo command stack (stores inverse-capable edit ops).
 
-use domain::{EntityId, Opening, Room, RoomId};
+use domain::{EntityId, Opening, Room, RoomId, SurfaceFinish, SurfaceKind};
 use furniture::FurnitureInstance;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
@@ -51,6 +51,12 @@ pub enum EditCommand {
         room_id: RoomId,
         opening: Opening,
     },
+    SetSurfaceFinish {
+        room_id: RoomId,
+        kind: SurfaceKind,
+        from: SurfaceFinish,
+        to: SurfaceFinish,
+    },
 }
 
 impl EditCommand {
@@ -93,6 +99,17 @@ impl EditCommand {
             },
             Self::AddOpening { room_id, opening } => Self::RemoveOpening { room_id, opening },
             Self::RemoveOpening { room_id, opening } => Self::AddOpening { room_id, opening },
+            Self::SetSurfaceFinish {
+                room_id,
+                kind,
+                from,
+                to,
+            } => Self::SetSurfaceFinish {
+                room_id,
+                kind,
+                from: to,
+                to: from,
+            },
         }
     }
 }
@@ -173,6 +190,23 @@ impl CommandHistory {
                 EditCommand::SetRoomDimensions { room_id, to, .. },
             ) if last_id == room_id => {
                 *last_to = *to;
+                true
+            }
+            (
+                EditCommand::SetSurfaceFinish {
+                    room_id: last_id,
+                    kind: last_kind,
+                    to: last_to,
+                    ..
+                },
+                EditCommand::SetSurfaceFinish {
+                    room_id,
+                    kind,
+                    to,
+                    ..
+                },
+            ) if last_id == room_id && last_kind == kind => {
+                *last_to = to.clone();
                 true
             }
             _ => false,

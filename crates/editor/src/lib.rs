@@ -8,7 +8,7 @@ pub use commands::{CommandHistory, EditCommand};
 pub use snap::SnapSettings;
 pub use view::ViewMode;
 
-use domain::{EntityId, RoomId};
+use domain::{EntityId, RoomId, SurfaceKind};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -27,6 +27,9 @@ pub struct EditorState {
     pub selection: Vec<EntityId>,
     pub selected_room: Option<RoomId>,
     pub selected_furniture: Option<EntityId>,
+    /// Surface selected in the Decorate stage (not persisted).
+    #[serde(skip)]
+    pub selected_surface: Option<SurfaceKind>,
     pub view_mode: ViewMode,
     pub snap: SnapSettings,
     /// Hide the camera-facing (south) wall in 3D so the interior stays readable.
@@ -45,6 +48,7 @@ impl Default for EditorState {
             selection: Vec::new(),
             selected_room: None,
             selected_furniture: None,
+            selected_surface: None,
             view_mode: ViewMode::Perspective3D,
             snap: SnapSettings::default(),
             wall_cutaway: true,
@@ -68,6 +72,17 @@ impl EditorState {
         self.selected_room = Some(id);
         self.selected_furniture = None;
         self.selection.clear();
+    }
+
+    pub fn select_surface(&mut self, room_id: RoomId, kind: SurfaceKind) {
+        self.selected_room = Some(room_id);
+        self.selected_surface = Some(kind);
+        self.selected_furniture = None;
+        self.selection.clear();
+    }
+
+    pub fn clear_surface_selection(&mut self) {
+        self.selected_surface = None;
     }
 
     pub fn clear_room_selection(&mut self) {

@@ -3,8 +3,8 @@
 mod document;
 
 pub use document::{
-    AssetRef, DocumentError, PROJECT_FORMAT_VERSION, ProjectDocument, SUPPORTED_FORMAT_VERSIONS,
-    SceneConfig,
+    AssetRef, DocumentError, EmbeddedTexture, PROJECT_FORMAT_VERSION, ProjectDocument,
+    SUPPORTED_FORMAT_VERSIONS, SceneConfig,
 };
 pub use floorplan::{OpeningSpan, PlanSolidWall};
 

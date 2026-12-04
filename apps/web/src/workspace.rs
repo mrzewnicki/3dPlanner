@@ -4,12 +4,15 @@ use bevy::prelude::*;
 use collision::{
     CollisionWarning, evaluate_room, snap_to_furniture_align, snap_to_grid, snap_to_walls,
 };
-use domain::{EntityId, Opening, OpeningKind, Project, Room, RoomId, WallSide};
+use domain::{
+    EntityId, Opening, OpeningKind, Project, Room, RoomId, SurfaceFinish, SurfaceKind, WallSide,
+};
 use editor::{CommandHistory, EditCommand, EditorState, ViewMode};
 use furniture::{FurnitureDefinition, FurnitureInstance, default_library, find_definition};
 use floorplan::PlanSolidWall;
 use glam::{Vec2, Vec3};
-use scene::{DocumentError, ProjectDocument, SceneConfig};
+use scene::{AssetRef, DocumentError, EmbeddedTexture, ProjectDocument, SceneConfig};
+use std::collections::HashMap;
 
 #[derive(Resource)]
 pub struct Workspace {
@@ -23,6 +26,10 @@ pub struct Workspace {
     pub geometry_epoch: u64,
     pub furniture_mesh_epoch: u64,
     pub furniture_transform_epoch: u64,
+    /// Bumped when surface finishes / textures change (materials sync without remesh).
+    pub materials_epoch: u64,
+    /// Uploaded texture bytes keyed by asset id.
+    pub textures: HashMap<String, TextureBytes>,
     /// Set when the document differs from the last successful save.
     pub dirty: bool,
     /// When true, the camera system should frame all rooms once.
@@ -30,6 +37,13 @@ pub struct Workspace {
     /// Mathematical wall/slab solids from the last AI floor-plan analysis (optional).
     pub plan_solids: Option<PlanSolidGeometry>,
     room_counter: u32,
+}
+
+/// Raw image bytes for a Decorate texture upload.
+#[derive(Debug, Clone)]
+pub struct TextureBytes {
+    pub mime: String,
+    pub data: Vec<u8>,
 }
 
 /// Render-ready plan solids (AI geometry mapped into floorplan builders).
@@ -60,6 +74,8 @@ impl Default for Workspace {
             geometry_epoch: 1,
             furniture_mesh_epoch: 1,
             furniture_transform_epoch: 1,
+            materials_epoch: 1,
+            textures: HashMap::new(),
             dirty: false,
             pending_camera_fit: false,
             plan_solids: None,
@@ -81,6 +97,10 @@ impl Workspace {
 
     pub fn mark_furniture_transform_dirty(&mut self) {
         self.furniture_transform_epoch = self.furniture_transform_epoch.saturating_add(1);
+    }
+
+    pub fn mark_materials_dirty(&mut self) {
+        self.materials_epoch = self.materials_epoch.saturating_add(1);
     }
 
     pub fn refresh_collision_warnings(&mut self) {
@@ -232,6 +252,17 @@ impl Workspace {
                     self.mark_geometry_dirty();
                 }
             }
+            EditCommand::SetSurfaceFinish {
+                room_id,
+                kind,
+                to,
+                ..
+            } => {
+                if let Some(room) = self.rooms.iter_mut().find(|r| r.id == room_id) {
+                    room.set_surface_finish(kind, to);
+                    self.mark_materials_dirty();
+                }
+            }
         }
         self.refresh_collision_warnings();
     }
@@ -308,7 +339,24 @@ impl Workspace {
                     })
                     .unwrap_or_default(),
             },
-            asset_refs: Vec::new(),
+            asset_refs: self
+                .textures
+                .keys()
+                .map(|id| AssetRef {
+                    id: id.clone(),
+                    kind: "texture".into(),
+                    path: format!("embedded:{id}"),
+                })
+                .collect(),
+            embedded_textures: self
+                .textures
+                .iter()
+                .map(|(id, tex)| EmbeddedTexture {
+                    id: id.clone(),
+                    mime: tex.mime.clone(),
+                    base64_data: base64_encode(&tex.data),
+                })
+                .collect(),
         }
     }
 
@@ -369,6 +417,7 @@ impl Workspace {
         self.editor.snap = doc.scene_config.snap.clone();
         self.editor.wall_cutaway = doc.scene_config.wall_cutaway;
         self.editor.clear_selection();
+        self.editor.clear_surface_selection();
         if let Some(room_id) = doc.scene_config.selected_room {
             if self.rooms.iter().any(|r| r.id == room_id) {
                 self.editor.select_room(room_id);
@@ -376,13 +425,57 @@ impl Workspace {
         } else if let Some(room) = self.rooms.first() {
             self.editor.select_room(room.id);
         }
+        self.textures.clear();
+        for tex in doc.embedded_textures {
+            if let Some(data) = base64_decode(&tex.base64_data) {
+                self.textures.insert(
+                    tex.id,
+                    TextureBytes {
+                        mime: tex.mime,
+                        data,
+                    },
+                );
+            }
+        }
         self.history = CommandHistory::default();
         self.room_counter = self.rooms.len().max(1) as u32;
         self.mark_geometry_dirty();
         self.mark_furniture_mesh_dirty();
+        self.mark_materials_dirty();
         self.refresh_collision_warnings();
         self.dirty = false;
         Ok(())
+    }
+
+    pub fn set_surface_finish(&mut self, room_id: RoomId, kind: SurfaceKind, to: SurfaceFinish) {
+        let Some(room) = self.rooms.iter().find(|r| r.id == room_id) else {
+            return;
+        };
+        let from = room.surface_finish(kind).clone();
+        if from == to {
+            return;
+        }
+        self.execute(EditCommand::SetSurfaceFinish {
+            room_id,
+            kind,
+            from,
+            to,
+        });
+    }
+
+    pub fn add_texture(&mut self, mime: String, data: Vec<u8>) -> String {
+        let id = format!("tex_{}", uuid_v4_simple());
+        self.textures.insert(id.clone(), TextureBytes { mime, data });
+        self.mark_materials_dirty();
+        self.dirty = true;
+        id
+    }
+
+    pub fn select_surface(&mut self, room_id: RoomId, kind: SurfaceKind) {
+        if self.rooms.iter().any(|r| r.id == room_id) {
+            self.editor.select_surface(room_id, kind);
+            self.mark_materials_dirty();
+        }
     }
 
     pub fn mark_clean(&mut self) {
@@ -650,4 +743,73 @@ impl Workspace {
     pub fn toggle_view_mode(&mut self) {
         self.editor.view_mode = self.editor.view_mode.toggle();
     }
+}
+
+fn uuid_v4_simple() -> String {
+    EntityId::new().to_string()
+}
+
+fn base64_encode(data: &[u8]) -> String {
+    const TABLE: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
+    for chunk in data.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = chunk.get(1).copied().unwrap_or(0) as u32;
+        let b2 = chunk.get(2).copied().unwrap_or(0) as u32;
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((n >> 18) & 63) as usize] as char);
+        out.push(TABLE[((n >> 12) & 63) as usize] as char);
+        if chunk.len() > 1 {
+            out.push(TABLE[((n >> 6) & 63) as usize] as char);
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(TABLE[(n & 63) as usize] as char);
+        } else {
+            out.push('=');
+        }
+    }
+    out
+}
+
+fn base64_decode(s: &str) -> Option<Vec<u8>> {
+    fn val(c: u8) -> Option<u8> {
+        match c {
+            b'A'..=b'Z' => Some(c - b'A'),
+            b'a'..=b'z' => Some(c - b'a' + 26),
+            b'0'..=b'9' => Some(c - b'0' + 52),
+            b'+' => Some(62),
+            b'/' => Some(63),
+            _ => None,
+        }
+    }
+    let bytes: Vec<u8> = s.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
+    if !bytes.len().is_multiple_of(4) {
+        return None;
+    }
+    let mut out = Vec::with_capacity(bytes.len() / 4 * 3);
+    for chunk in bytes.chunks(4) {
+        let a = val(chunk[0])?;
+        let b = val(chunk[1])?;
+        let c = if chunk[2] == b'=' {
+            0
+        } else {
+            val(chunk[2])?
+        };
+        let d = if chunk[3] == b'=' {
+            0
+        } else {
+            val(chunk[3])?
+        };
+        let n = ((a as u32) << 18) | ((b as u32) << 12) | ((c as u32) << 6) | (d as u32);
+        out.push(((n >> 16) & 255) as u8);
+        if chunk[2] != b'=' {
+            out.push(((n >> 8) & 255) as u8);
+        }
+        if chunk[3] != b'=' {
+            out.push((n & 255) as u8);
+        }
+    }
+    Some(out)
 }

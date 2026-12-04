@@ -6,6 +6,7 @@ mod picking;
 mod project_io;
 mod room_render;
 mod scene_setup;
+mod surface_materials;
 mod ui;
 mod workflow;
 mod workspace;
@@ -20,7 +21,10 @@ use furniture_render::{
 };
 use picking::{DragSession, draw_selection_gizmos, handle_editor_shortcuts, handle_pick_and_drag};
 use project_io::{PersistState, autosave_system, load_autosave_on_startup};
-use room_render::{setup_room_materials, sync_room_geometry, sync_wall_cutaway};
+use room_render::{
+    setup_room_materials, sync_ceiling_visibility, sync_room_geometry, sync_surface_materials,
+    sync_wall_cutaway,
+};
 use scene_setup::setup_scene;
 use ui::ui_shell_system;
 use workflow::WorkflowState;
@@ -70,6 +74,8 @@ fn main() {
                     .run_if(not(bevy_egui::input::egui_wants_any_keyboard_input)),
                 handle_pick_and_drag.run_if(not(egui_wants_any_pointer_input)),
                 sync_room_geometry,
+                sync_surface_materials,
+                sync_ceiling_visibility,
                 sync_wall_cutaway,
                 sync_furniture_meshes,
                 sync_furniture_transforms,

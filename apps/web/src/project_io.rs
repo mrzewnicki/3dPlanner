@@ -231,6 +231,59 @@ fn default_save_path(workspace: &Workspace) -> PathBuf {
     projects_dir().join(format!("{safe_name}_{}.json", workspace.project.id))
 }
 
+/// Local project JSON files available to open from the Project stage.
+pub fn list_local_projects() -> Vec<(String, PathBuf)> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let dir = projects_dir();
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            return Vec::new();
+        };
+        let mut out: Vec<(String, PathBuf)> = entries
+            .filter_map(|e| e.ok())
+            .filter(|e| {
+                e.path()
+                    .extension()
+                    .and_then(|x| x.to_str())
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
+            })
+            .map(|e| {
+                let path = e.path();
+                let name = path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("project.json")
+                    .to_string();
+                (name, path)
+            })
+            .collect();
+        out.sort_by(|a, b| a.0.cmp(&b.0));
+        out
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let mut out = Vec::new();
+        if let Ok(storage) = wasm_storage() {
+            let len = storage.length().unwrap_or(0);
+            for i in 0..len {
+                if let Ok(Some(key)) = storage.key(i) {
+                    if let Some(rest) = key.strip_prefix("interior-designer:") {
+                        let path = PathBuf::from(rest);
+                        let name = path
+                            .file_name()
+                            .and_then(|n| n.to_str())
+                            .unwrap_or(rest)
+                            .to_string();
+                        out.push((name, path));
+                    }
+                }
+            }
+        }
+        out.sort_by(|a, b| a.0.cmp(&b.0));
+        out
+    }
+}
+
 pub fn save_local(
     workspace: &mut Workspace,
     persist: &mut PersistState,

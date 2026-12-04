@@ -4,7 +4,7 @@ use domain::{Opening, Room, RoomId, WallSide};
 pub use geometry::OpeningSpan;
 use geometry::{
     Aabb2, MeshData, RectangularRoomSpec, WallFace, WallSolidSpec, build_all_wall_meshes,
-    build_floor_mesh, build_polygon_slab_mesh, build_wall_solid_mesh,
+    build_ceiling_mesh, build_floor_mesh, build_polygon_slab_mesh, build_wall_solid_mesh,
 };
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
@@ -66,10 +66,11 @@ impl FloorPlan {
     }
 }
 
-/// Generated meshes for one room (separate floor + walls).
+/// Generated meshes for one room (separate floor + ceiling + walls).
 #[derive(Debug, Clone, PartialEq)]
 pub struct RoomMeshes {
     pub floor: MeshData,
+    pub ceiling: MeshData,
     pub walls: Vec<(WallFace, MeshData)>,
 }
 
@@ -84,8 +85,13 @@ pub fn build_room_meshes(room: &Room) -> Result<RoomMeshes, FloorplanError> {
     let plan = FloorPlan::from_room(room);
     let spec = plan.to_mesh_spec();
     let floor = build_floor_mesh(&spec)?;
+    let ceiling = build_ceiling_mesh(&spec)?;
     let walls = build_all_wall_meshes(&spec)?;
-    Ok(RoomMeshes { floor, walls })
+    Ok(RoomMeshes {
+        floor,
+        ceiling,
+        walls,
+    })
 }
 
 /// Build procedural meshes for `room`, automatically mirroring openings across shared walls
@@ -185,8 +191,13 @@ pub fn build_room_meshes_with_neighbors(
     }
 
     let floor = build_floor_mesh(&spec)?;
+    let ceiling = build_ceiling_mesh(&spec)?;
     let walls = build_all_wall_meshes(&spec)?;
-    Ok(RoomMeshes { floor, walls })
+    Ok(RoomMeshes {
+        floor,
+        ceiling,
+        walls,
+    })
 }
 
 pub fn wall_side_to_face(side: WallSide) -> WallFace {
