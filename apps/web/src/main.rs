@@ -17,15 +17,17 @@ use bevy_egui::EguiPlugin;
 use bevy_egui::input::egui_wants_any_pointer_input;
 use camera::{OrbitCamera, fit_camera_to_layout, orbit_camera, sync_view_mode};
 use furniture_render::{
-    setup_furniture_materials, sync_furniture_meshes, sync_furniture_transforms,
+    setup_furniture_materials, sync_furniture_materials, sync_furniture_meshes,
+    sync_furniture_transforms,
 };
 use picking::{DragSession, draw_selection_gizmos, handle_editor_shortcuts, handle_pick_and_drag};
 use project_io::{PersistState, autosave_system, load_autosave_on_startup};
 use room_render::{
-    setup_room_materials, sync_ceiling_visibility, sync_room_geometry, sync_surface_materials,
-    sync_wall_cutaway,
+    setup_room_materials, sync_blueprint_presentation, sync_ceiling_visibility, sync_room_geometry,
+    sync_surface_materials, sync_wall_cutaway,
 };
 use scene_setup::setup_scene;
+use surface_materials::CLEAR_COLOR_NORMAL;
 use ui::ui_shell_system;
 use workflow::WorkflowState;
 use workspace::Workspace;
@@ -52,7 +54,7 @@ fn main() {
         .init_resource::<PersistState>()
         .init_resource::<WorkflowState>()
         .insert_resource(AiUiState::new())
-        .insert_resource(ClearColor(Color::srgb(0.10, 0.11, 0.13)))
+        .insert_resource(ClearColor(CLEAR_COLOR_NORMAL))
         .insert_resource(GlobalAmbientLight {
             color: Color::srgb(0.92, 0.94, 1.0),
             brightness: 220.0,
@@ -75,9 +77,11 @@ fn main() {
                 handle_pick_and_drag.run_if(not(egui_wants_any_pointer_input)),
                 sync_room_geometry,
                 sync_surface_materials,
+                sync_blueprint_presentation,
                 sync_ceiling_visibility,
                 sync_wall_cutaway,
                 sync_furniture_meshes,
+                sync_furniture_materials,
                 sync_furniture_transforms,
                 sync_view_mode,
                 fit_camera_to_layout,

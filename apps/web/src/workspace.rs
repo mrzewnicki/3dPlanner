@@ -28,6 +28,8 @@ pub struct Workspace {
     pub furniture_transform_epoch: u64,
     /// Bumped when surface finishes / textures change (materials sync without remesh).
     pub materials_epoch: u64,
+    /// Bumped when blueprint / visual style changes furniture materials (no remesh).
+    pub furniture_materials_epoch: u64,
     /// Uploaded texture bytes keyed by asset id.
     pub textures: HashMap<String, TextureBytes>,
     /// Set when the document differs from the last successful save.
@@ -75,6 +77,7 @@ impl Default for Workspace {
             furniture_mesh_epoch: 1,
             furniture_transform_epoch: 1,
             materials_epoch: 1,
+            furniture_materials_epoch: 1,
             textures: HashMap::new(),
             dirty: false,
             pending_camera_fit: false,
@@ -101,6 +104,12 @@ impl Workspace {
 
     pub fn mark_materials_dirty(&mut self) {
         self.materials_epoch = self.materials_epoch.saturating_add(1);
+    }
+
+    /// Surfaces + furniture materials (e.g. Layout Blueprint toggle).
+    pub fn mark_visual_style_dirty(&mut self) {
+        self.mark_materials_dirty();
+        self.furniture_materials_epoch = self.furniture_materials_epoch.saturating_add(1);
     }
 
     pub fn refresh_collision_warnings(&mut self) {

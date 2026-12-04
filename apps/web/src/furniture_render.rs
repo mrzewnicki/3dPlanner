@@ -10,6 +10,8 @@ use furniture::{FurnitureGenerator, find_definition};
 use std::collections::HashMap;
 
 use crate::mesh_convert::mesh_data_to_bevy;
+use crate::surface_materials::furniture_blueprint_material;
+use crate::workflow::WorkflowState;
 use crate::workspace::Workspace;
 
 #[derive(Component)]
@@ -17,7 +19,6 @@ pub struct FurnitureVisual {
     pub instance_id: EntityId,
     #[allow(dead_code)]
     pub mesh_revision: u64,
-    #[allow(dead_code)]
     pub def_id: String,
 }
 
@@ -26,6 +27,9 @@ pub(crate) struct RenderedFurnitureMeshEpoch(u64);
 
 #[derive(Resource, Default)]
 pub(crate) struct RenderedFurnitureTransformEpoch(u64);
+
+#[derive(Resource, Default)]
+pub(crate) struct RenderedFurnitureMaterialsEpoch(u64);
 
 /// Shared StandardMaterials keyed by furniture definition id.
 #[derive(Resource, Default)]
@@ -36,14 +40,56 @@ pub(crate) struct FurnitureMaterialCache {
 pub fn setup_furniture_materials(mut commands: Commands) {
     commands.init_resource::<RenderedFurnitureMeshEpoch>();
     commands.init_resource::<RenderedFurnitureTransformEpoch>();
+    commands.init_resource::<RenderedFurnitureMaterialsEpoch>();
     commands.init_resource::<FurnitureMaterialCache>();
+}
+
+fn material_for_def(
+    def_id: &str,
+    workspace: &Workspace,
+    cache: &mut FurnitureMaterialCache,
+    mat_assets: &mut Assets<StandardMaterial>,
+    blueprint: bool,
+) -> Handle<StandardMaterial> {
+    if let Some(handle) = cache.by_def.get(def_id) {
+        return handle.clone();
+    }
+    let handle = if blueprint {
+        mat_assets.add(furniture_blueprint_material())
+    } else if let Some(def) = find_definition(&workspace.catalog, def_id) {
+        let mat = def.materials.first();
+        let color = mat
+            .map(|m| Color::srgb(m.color[0], m.color[1], m.color[2]))
+            .unwrap_or(Color::srgb(0.55, 0.42, 0.30));
+        let roughness = mat.map(|m| m.roughness).unwrap_or(0.75);
+        let metallic = mat.map(|m| m.metallic).unwrap_or(0.05).clamp(0.0, 1.0);
+        mat_assets.add(StandardMaterial {
+            base_color: color,
+            perceptual_roughness: roughness.clamp(0.05, 1.0),
+            metallic,
+            reflectance: 0.35,
+            ..default()
+        })
+    } else {
+        mat_assets.add(StandardMaterial {
+            base_color: Color::srgb(0.55, 0.42, 0.30),
+            perceptual_roughness: 0.75,
+            metallic: 0.05,
+            reflectance: 0.35,
+            ..default()
+        })
+    };
+    cache.by_def.insert(def_id.to_string(), handle.clone());
+    handle
 }
 
 pub fn sync_furniture_meshes(
     mut commands: Commands,
     workspace: Res<Workspace>,
+    workflow: Res<WorkflowState>,
     mut mesh_epoch: ResMut<RenderedFurnitureMeshEpoch>,
     mut transform_epoch: ResMut<RenderedFurnitureTransformEpoch>,
+    mut mat_epoch: ResMut<RenderedFurnitureMaterialsEpoch>,
     mut cache: ResMut<FurnitureMaterialCache>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut mat_assets: ResMut<Assets<StandardMaterial>>,
@@ -53,6 +99,8 @@ pub fn sync_furniture_meshes(
         return;
     }
     mesh_epoch.0 = workspace.furniture_mesh_epoch;
+    mat_epoch.0 = workspace.furniture_materials_epoch;
+    let blueprint = workflow.blueprint_active();
 
     for entity in &existing {
         commands.entity(entity).despawn();
@@ -65,6 +113,8 @@ pub fn sync_furniture_meshes(
         .map(|f| f.def_id.as_str())
         .collect();
     cache.by_def.retain(|k, _| live_defs.contains(k.as_str()));
+    // Style may have changed since last mesh sync — rebuild materials for current style.
+    cache.by_def.clear();
 
     for instance in &workspace.furniture {
         let Some(def) = find_definition(&workspace.catalog, &instance.def_id) else {
@@ -76,25 +126,13 @@ pub fn sync_furniture_meshes(
             continue;
         };
 
-        let material = cache
-            .by_def
-            .entry(instance.def_id.clone())
-            .or_insert_with(|| {
-                let mat = def.materials.first();
-                let color = mat
-                    .map(|m| Color::srgb(m.color[0], m.color[1], m.color[2]))
-                    .unwrap_or(Color::srgb(0.55, 0.42, 0.30));
-                let roughness = mat.map(|m| m.roughness).unwrap_or(0.75);
-                let metallic = mat.map(|m| m.metallic).unwrap_or(0.05).clamp(0.0, 1.0);
-                mat_assets.add(StandardMaterial {
-                    base_color: color,
-                    perceptual_roughness: roughness.clamp(0.05, 1.0),
-                    metallic,
-                    reflectance: 0.35,
-                    ..default()
-                })
-            })
-            .clone();
+        let material = material_for_def(
+            &instance.def_id,
+            &workspace,
+            &mut cache,
+            &mut mat_assets,
+            blueprint,
+        );
 
         let handle = meshes.add(mesh_data_to_bevy(&mesh_data));
         let transform = Transform::from_translation(to_bevy_vec3(instance.position))
@@ -115,6 +153,33 @@ pub fn sync_furniture_meshes(
 
     // Meshes spawned with current transforms — mark transform epoch in sync.
     transform_epoch.0 = workspace.furniture_transform_epoch;
+}
+
+/// Refresh furniture materials when Layout Blueprint toggles (no remesh).
+pub fn sync_furniture_materials(
+    workspace: Res<Workspace>,
+    workflow: Res<WorkflowState>,
+    mut epoch: ResMut<RenderedFurnitureMaterialsEpoch>,
+    mut cache: ResMut<FurnitureMaterialCache>,
+    mut mat_assets: ResMut<Assets<StandardMaterial>>,
+    mut query: Query<(&FurnitureVisual, &mut MeshMaterial3d<StandardMaterial>)>,
+) {
+    if workspace.furniture_materials_epoch == epoch.0 {
+        return;
+    }
+    epoch.0 = workspace.furniture_materials_epoch;
+    let blueprint = workflow.blueprint_active();
+    cache.by_def.clear();
+
+    for (visual, mut mat) in &mut query {
+        mat.0 = material_for_def(
+            &visual.def_id,
+            &workspace,
+            &mut cache,
+            &mut mat_assets,
+            blueprint,
+        );
+    }
 }
 
 pub fn sync_furniture_transforms(

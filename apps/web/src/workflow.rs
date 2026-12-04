@@ -23,6 +23,8 @@ pub struct WorkflowState {
     pub has_layout_draft: bool,
     /// Decorate: show ceiling meshes (off by default so they do not block the view).
     pub show_ceilings: bool,
+    /// Layout: unlit blueprint look without textures (cleared when leaving Layout).
+    pub blueprint: bool,
 }
 
 impl Default for WorkflowState {
@@ -33,13 +35,27 @@ impl Default for WorkflowState {
             // Default workspace ships with a Living room — manual path is available.
             has_layout_draft: true,
             show_ceilings: false,
+            blueprint: false,
         }
     }
 }
 
 impl WorkflowState {
-    pub fn go_project(&mut self) {
+    /// Blueprint is only active while Layout is open and the toggle is on.
+    pub fn blueprint_active(&self) -> bool {
+        self.stage == WorkflowStage::Layout && self.blueprint
+    }
+
+    fn clear_blueprint(&mut self, workspace: &mut Workspace) {
+        if self.blueprint {
+            self.blueprint = false;
+            workspace.mark_visual_style_dirty();
+        }
+    }
+
+    pub fn go_project(&mut self, workspace: &mut Workspace) {
         self.stage = WorkflowStage::Project;
+        self.clear_blueprint(workspace);
     }
 
     pub fn go_layout(&mut self, workspace: &mut Workspace) {
@@ -62,6 +78,7 @@ impl WorkflowState {
         self.plan_accepted = true;
         self.has_layout_draft = true;
         self.stage = WorkflowStage::Decorate;
+        self.clear_blueprint(workspace);
         workspace.set_view_mode(ViewMode::Perspective3D);
         true
     }
@@ -82,6 +99,7 @@ impl WorkflowState {
             return false;
         }
         self.stage = WorkflowStage::Decorate;
+        self.clear_blueprint(workspace);
         workspace.set_view_mode(ViewMode::Perspective3D);
         true
     }
@@ -91,6 +109,7 @@ impl WorkflowState {
             return false;
         }
         self.stage = WorkflowStage::Furnish;
+        self.clear_blueprint(workspace);
         workspace.set_view_mode(ViewMode::Perspective3D);
         true
     }

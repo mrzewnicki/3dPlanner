@@ -14,7 +14,8 @@ use crate::MainCamera;
 use crate::camera::OrbitCamera;
 use crate::mesh_convert::mesh_data_to_bevy;
 use crate::surface_materials::{
-    decode_texture_image, finish_to_material, wall_face_to_side, wall_side_to_kind,
+    CLEAR_COLOR_BLUEPRINT, CLEAR_COLOR_NORMAL, SharedRoomMaterialKind, decode_texture_image,
+    finish_to_material, wall_face_to_side, wall_side_to_kind, write_shared_room_material,
 };
 use crate::workflow::{WorkflowStage, WorkflowState};
 use crate::workspace::Workspace;
@@ -52,6 +53,9 @@ pub(crate) struct RenderedGeometryEpoch(u64);
 
 #[derive(Resource, Default)]
 pub(crate) struct RenderedMaterialsEpoch(u64);
+
+#[derive(Resource, Default)]
+pub(crate) struct AppliedBlueprintStyle(bool);
 
 #[derive(Resource, Default)]
 pub(crate) struct TextureHandleCache {
@@ -129,7 +133,51 @@ pub fn setup_room_materials(
     });
     commands.init_resource::<RenderedGeometryEpoch>();
     commands.init_resource::<RenderedMaterialsEpoch>();
+    commands.init_resource::<AppliedBlueprintStyle>();
     commands.init_resource::<TextureHandleCache>();
+}
+
+fn apply_room_materials_style(
+    room_mats: &RoomMaterials,
+    materials: &mut Assets<StandardMaterial>,
+    blueprint: bool,
+) {
+    write_shared_room_material(
+        materials,
+        &room_mats.default_wall,
+        blueprint,
+        SharedRoomMaterialKind::DefaultWall,
+    );
+    write_shared_room_material(
+        materials,
+        &room_mats.default_floor,
+        blueprint,
+        SharedRoomMaterialKind::DefaultFloor,
+    );
+    write_shared_room_material(
+        materials,
+        &room_mats.wall_cap,
+        blueprint,
+        SharedRoomMaterialKind::WallCap,
+    );
+    write_shared_room_material(
+        materials,
+        &room_mats.door_frame,
+        blueprint,
+        SharedRoomMaterialKind::DoorFrame,
+    );
+    write_shared_room_material(
+        materials,
+        &room_mats.door_leaf,
+        blueprint,
+        SharedRoomMaterialKind::DoorLeaf,
+    );
+    write_shared_room_material(
+        materials,
+        &room_mats.window_glass,
+        blueprint,
+        SharedRoomMaterialKind::WindowGlass,
+    );
 }
 
 fn layout_bounds(workspace: &Workspace) -> (f32, f32, f32, f32) {
@@ -183,6 +231,7 @@ fn material_for_finish(
     images: &Assets<Image>,
     texture_cache: &TextureHandleCache,
     fallback: &Handle<StandardMaterial>,
+    blueprint: bool,
 ) -> Handle<StandardMaterial> {
     let Some(room) = workspace.rooms.iter().find(|r| r.id == room_id) else {
         return fallback.clone();
@@ -195,6 +244,8 @@ fn material_for_finish(
         images,
         &texture_cache.handles,
         highlighted,
+        blueprint,
+        kind,
     ))
 }
 
@@ -252,6 +303,7 @@ fn map_plan_wall_to_surface(
 pub fn sync_room_geometry(
     mut commands: Commands,
     workspace: Res<Workspace>,
+    workflow: Res<WorkflowState>,
     mut epoch: ResMut<RenderedGeometryEpoch>,
     mut mat_epoch: ResMut<RenderedMaterialsEpoch>,
     materials_res: Res<RoomMaterials>,
@@ -267,6 +319,7 @@ pub fn sync_room_geometry(
     }
     epoch.0 = workspace.geometry_epoch;
     mat_epoch.0 = workspace.materials_epoch;
+    let blueprint = workflow.blueprint_active();
 
     ensure_texture_handles(&workspace, &mut texture_cache, &mut images);
 
@@ -299,6 +352,7 @@ pub fn sync_room_geometry(
             &images,
             &texture_cache,
             &materials_res.default_floor,
+            blueprint,
         );
         let ceiling_mat = material_for_finish(
             &workspace,
@@ -308,6 +362,7 @@ pub fn sync_room_geometry(
             &images,
             &texture_cache,
             &materials_res.default_wall,
+            blueprint,
         );
 
         let root = commands
@@ -371,6 +426,7 @@ pub fn sync_room_geometry(
                         &images,
                         &texture_cache,
                         &materials_res.default_wall,
+                        blueprint,
                     );
                     let handle = meshes.add(mesh_data_to_bevy(wall_mesh));
                     parent.spawn((
@@ -438,6 +494,7 @@ pub fn sync_room_geometry(
                             &images,
                             &texture_cache,
                             &materials_res.default_wall,
+                            blueprint,
                         )
                     } else {
                         materials_res.default_wall.clone()
@@ -627,6 +684,7 @@ pub fn sync_room_geometry(
 /// Update materials when finishes / selection highlight change (no remesh).
 pub fn sync_surface_materials(
     workspace: Res<Workspace>,
+    workflow: Res<WorkflowState>,
     mut epoch: ResMut<RenderedMaterialsEpoch>,
     materials_res: Res<RoomMaterials>,
     mut materials: ResMut<Assets<StandardMaterial>>,
@@ -638,6 +696,7 @@ pub fn sync_surface_materials(
         return;
     }
     epoch.0 = workspace.materials_epoch;
+    let blueprint = workflow.blueprint_active();
 
     ensure_texture_handles(&workspace, &mut texture_cache, &mut images);
 
@@ -654,9 +713,31 @@ pub fn sync_surface_materials(
             } else {
                 &materials_res.default_wall
             },
+            blueprint,
         );
         mat.0 = handle;
     }
+}
+
+/// Shared room accents + clear color for Layout Blueprint filter.
+pub fn sync_blueprint_presentation(
+    workflow: Res<WorkflowState>,
+    mut applied: ResMut<AppliedBlueprintStyle>,
+    room_mats: Res<RoomMaterials>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut clear_color: ResMut<ClearColor>,
+) {
+    let active = workflow.blueprint_active();
+    if applied.0 == active {
+        return;
+    }
+    applied.0 = active;
+    apply_room_materials_style(&room_mats, &mut materials, active);
+    clear_color.0 = if active {
+        CLEAR_COLOR_BLUEPRINT
+    } else {
+        CLEAR_COLOR_NORMAL
+    };
 }
 
 /// Ceilings are only visible in Decorate so they do not block Layout / Furnish views.

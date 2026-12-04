@@ -143,7 +143,7 @@ pub fn ui_shell_system(
                     .on_hover_text("Import a floor plan or open a saved project")
                     .clicked()
                 {
-                    workflow.go_project();
+                    workflow.go_project(&mut workspace);
                 }
                 if ui
                     .selectable_label(stage == WorkflowStage::Layout, "Layout")
@@ -237,6 +237,15 @@ pub fn ui_shell_system(
                         ui.weak("Select a room to edit dimensions and openings.");
                     }
                     ui.separator();
+                    if ui
+                        .checkbox(&mut workflow.blueprint, "Blueprint")
+                        .on_hover_text(
+                            "Unlit blueprint look without textures (Layout only)",
+                        )
+                        .changed()
+                    {
+                        workspace.mark_visual_style_dirty();
+                    }
                     ui.checkbox(&mut workspace.editor.wall_cutaway, "Wall cutaway (3D)")
                         .on_hover_text(
                             "Hides the south wall in perspective so the interior is visible",
