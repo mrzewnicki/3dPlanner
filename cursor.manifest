@@ -1,0 +1,14 @@
+{
+  "name": "interior-designer",
+  "description": "AI-powered browser-based 3D interior designer (Bevy WASM + Axum)",
+  "phase": 8,
+  "rust": "1.97+",
+  "stack": {
+    "bevy": "0.20.1",
+    "bevy_egui": "0.43.1",
+    "axum": "0.8.9",
+    "sqlx": "0.9.1"
+  },
+  "apps": ["apps/web", "apps/server"],
+  "docs": ["README.md", "docs/PLAN.md"]
+}

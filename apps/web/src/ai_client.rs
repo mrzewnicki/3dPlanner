@@ -1,0 +1,904 @@
+//! Native client helpers for Phase 6 AI endpoints (no API keys in the client).
+
+use bevy::prelude::Resource;
+use domain::{Opening, OpeningKind, ProjectId, Room, WallSide};
+use furniture::{ComplexityLevel, CompositeRecipe, FurnitureCategory, FurnitureDefinition};
+use serde::Deserialize;
+use std::path::Path;
+
+use crate::project_io::PersistState;
+use crate::workflow::WorkflowState;
+use crate::workspace::{PlanSolidGeometry, Workspace};
+use floorplan::PlanSolidWall;
+use geometry::OpeningSpan;
+use glam::Vec2;
+
+#[derive(Debug, Clone, Resource)]
+pub struct AiUiState {
+    pub status_line: String,
+    /// True when the last status is an error / failure (for UI coloring).
+    pub status_is_error: bool,
+    /// In-flight network / job activity (disables duplicate clicks).
+    pub busy: bool,
+    pub provider: String,
+    pub floor_plan_id: Option<String>,
+    /// Original filename of the last uploaded floor-plan image (UI list).
+    pub floor_plan_filename: Option<String>,
+    pub floor_job_id: Option<String>,
+    pub furniture_job_id: Option<String>,
+    pub last_proposal_summary: String,
+    /// Last completed floor-plan proposal waiting to be mapped into the 3D scene.
+    pub pending_floor_proposal: Option<FloorProposalDto>,
+    pub last_furniture_name: String,
+    /// Manual fallback fields
+    pub manual_name: String,
+    pub manual_category: FurnitureCategory,
+    pub manual_w: f32,
+    pub manual_h: f32,
+    pub manual_d: f32,
+    pub manual_brand: String,
+    pub manual_description: String,
+    /// Product URL import (Phase 7).
+    pub product_url: String,
+    pub last_import_warnings: String,
+    pub pending_definition: Option<FurnitureDefinition>,
+    pub poll_timer: f32,
+}
+
+impl AiUiState {
+    pub fn new() -> Self {
+        Self {
+            status_line: "Upload a floor-plan image to begin".into(),
+            status_is_error: false,
+            busy: false,
+            provider: String::new(),
+            floor_plan_id: None,
+            floor_plan_filename: None,
+            floor_job_id: None,
+            furniture_job_id: None,
+            last_proposal_summary: String::new(),
+            pending_floor_proposal: None,
+            last_furniture_name: String::new(),
+            manual_name: "Custom piece".into(),
+            manual_category: FurnitureCategory::Seating,
+            manual_w: 0.8,
+            manual_h: 0.8,
+            manual_d: 0.8,
+            manual_brand: String::new(),
+            manual_description: String::new(),
+            product_url: String::new(),
+            last_import_warnings: String::new(),
+            pending_definition: None,
+            poll_timer: 0.0,
+        }
+    }
+
+    pub fn set_ok(&mut self, msg: impl Into<String>) {
+        self.status_line = msg.into();
+        self.status_is_error = false;
+        self.busy = false;
+    }
+
+    pub fn set_err(&mut self, msg: impl Into<String>) {
+        self.status_line = msg.into();
+        self.status_is_error = true;
+        self.busy = false;
+    }
+
+    pub fn set_busy(&mut self, msg: impl Into<String>) {
+        self.status_line = msg.into();
+        self.status_is_error = false;
+        self.busy = true;
+    }
+}
+
+fn empty_product_meta() -> (Option<String>, Option<String>, Option<String>, Vec<String>) {
+    (None, None, None, Vec::new())
+}
+
+#[derive(Debug, Deserialize)]
+struct UploadDto {
+    id: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct AnalyzeStartedDto {
+    job_id: String,
+    #[serde(default)]
+    #[allow(dead_code)]
+    floor_plan_id: Option<String>,
+    provider: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct JobStatusDto {
+    state: String,
+    #[serde(default)]
+    message: Option<String>,
+    #[serde(default)]
+    floor_plan_result: Option<FloorProposalDto>,
+    #[serde(default)]
+    furniture_result: Option<FurnitureResultDto>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct FloorProposalDto {
+    pub source: String,
+    pub summary: String,
+    pub rooms: Vec<ProposedRoomDto>,
+    #[serde(default)]
+    pub geometry: Option<PlanGeometryDto>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct PlanGeometryDto {
+    #[serde(default)]
+    pub walls: Vec<ProposedWallSolidDto>,
+    #[serde(default)]
+    pub openings: Vec<ProposedGeomOpeningDto>,
+    #[serde(default)]
+    #[allow(dead_code)]
+    pub volumes: Vec<ProposedVolumeDto>,
+    #[serde(default)]
+    pub slabs: Vec<ProposedSlabDto>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ProposedWallSolidDto {
+    pub id: String,
+    pub start: [f32; 2],
+    pub end: [f32; 2],
+    #[serde(default = "default_thickness")]
+    pub thickness: f32,
+    #[serde(default = "default_height")]
+    pub height: f32,
+}
+
+fn default_thickness() -> f32 {
+    0.15
+}
+fn default_height() -> f32 {
+    2.5
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ProposedGeomOpeningDto {
+    pub wall_id: String,
+    #[allow(dead_code)]
+    pub kind: OpeningKind,
+    pub offset: f32,
+    pub width: f32,
+    pub height: f32,
+    #[serde(default)]
+    pub sill_height: Option<f32>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[allow(dead_code)]
+pub struct ProposedVolumeDto {
+    #[serde(default)]
+    pub room: Option<String>,
+    pub aabb: ProposedAabbDto,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[allow(dead_code)]
+pub struct ProposedAabbDto {
+    pub min: [f32; 3],
+    pub max: [f32; 3],
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ProposedSlabDto {
+    #[serde(default)]
+    #[allow(dead_code)]
+    pub room: Option<String>,
+    pub polygon: Vec<[f32; 2]>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ProposedRoomDto {
+    pub name: String,
+    pub width: f32,
+    pub depth: f32,
+    pub height: f32,
+    #[serde(default)]
+    pub origin_x: f32,
+    #[serde(default)]
+    pub origin_z: f32,
+    #[serde(default)]
+    pub openings: Vec<ProposedOpeningDto>,
+    #[serde(default)]
+    pub footprint: Vec<[f32; 2]>,
+    #[serde(default)]
+    #[allow(dead_code)]
+    pub solid: Option<ProposedAabbDto>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ProposedOpeningDto {
+    pub kind: OpeningKind,
+    pub wall: WallSide,
+    pub offset: f32,
+    pub width: f32,
+    pub height: f32,
+    #[serde(default)]
+    pub sill_height: Option<f32>,
+}
+
+/// AI proposals use south-west corners; domain rooms store footprint centers.
+fn sw_corner_to_center(origin_x: f32, origin_z: f32, width: f32, depth: f32) -> (f32, f32) {
+    (origin_x + width * 0.5, origin_z + depth * 0.5)
+}
+
+fn proposal_rooms_to_domain(project_id: ProjectId, proposal: &FloorProposalDto) -> Vec<Room> {
+    proposal
+        .rooms
+        .iter()
+        .map(|p| {
+            let (cx, cz) = sw_corner_to_center(p.origin_x, p.origin_z, p.width, p.depth);
+            let mut room = Room::new(project_id, p.name.clone()).with_origin(cx, cz);
+            let _ = room.set_dimensions(p.width, p.depth, p.height);
+            for o in &p.openings {
+                let opening = match o.kind {
+                    OpeningKind::Door => Opening::door(o.wall, o.offset, o.width, o.height),
+                    OpeningKind::Window => Opening::window(
+                        o.wall,
+                        o.offset,
+                        o.width,
+                        o.height,
+                        o.sill_height.unwrap_or(0.9),
+                    ),
+                };
+                let _ = room.add_opening(opening);
+            }
+            room
+        })
+        .collect()
+}
+
+fn proposal_geometry_to_solids(proposal: &FloorProposalDto) -> Option<PlanSolidGeometry> {
+    let geom = proposal.geometry.as_ref()?;
+    if geom.walls.is_empty() && geom.slabs.is_empty() {
+        return None;
+    }
+    let walls = geom
+        .walls
+        .iter()
+        .map(|w| {
+            let openings = geom
+                .openings
+                .iter()
+                .filter(|o| o.wall_id == w.id)
+                .map(|o| OpeningSpan {
+                    along: o.offset,
+                    width: o.width,
+                    sill: o.sill_height.unwrap_or(0.0),
+                    height: o.height,
+                })
+                .collect();
+            PlanSolidWall {
+                start: Vec2::new(w.start[0], w.start[1]),
+                end: Vec2::new(w.end[0], w.end[1]),
+                thickness: w.thickness,
+                height: w.height,
+                openings,
+            }
+        })
+        .collect();
+    let slabs = if geom.slabs.is_empty() {
+        proposal
+            .rooms
+            .iter()
+            .map(|r| {
+                if r.footprint.len() >= 3 {
+                    r.footprint
+                        .iter()
+                        .map(|p| Vec2::new(p[0], p[1]))
+                        .collect()
+                } else {
+                    vec![
+                        Vec2::new(r.origin_x, r.origin_z),
+                        Vec2::new(r.origin_x + r.width, r.origin_z),
+                        Vec2::new(r.origin_x + r.width, r.origin_z + r.depth),
+                        Vec2::new(r.origin_x, r.origin_z + r.depth),
+                    ]
+                }
+            })
+            .collect()
+    } else {
+        geom.slabs
+            .iter()
+            .map(|s| s.polygon.iter().map(|p| Vec2::new(p[0], p[1])).collect())
+            .collect()
+    };
+    Some(PlanSolidGeometry { walls, slabs })
+}
+
+#[derive(Debug, Deserialize)]
+struct FurnitureResultDto {
+    source: String,
+    draft: FurnitureDraftDto,
+}
+
+#[derive(Debug, Deserialize)]
+struct FurnitureDraftDto {
+    id: String,
+    name: String,
+    category: FurnitureCategory,
+    width: f32,
+    height: f32,
+    depth: f32,
+    #[serde(default)]
+    recipe: Option<CompositeRecipe>,
+    #[serde(default)]
+    color: Option<[f32; 3]>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ManualRespDto {
+    definition: FurnitureDefinition,
+}
+
+fn api_base(persist: &PersistState) -> String {
+    persist.server_url.trim_end_matches('/').to_string()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn upload_floor_plan(
+    persist: &PersistState,
+    ai: &mut AiUiState,
+    project_id: &str,
+    path: &Path,
+) {
+    let filename = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("plan.png")
+        .to_string();
+    ai.set_busy(format!("Uploading {filename}…"));
+
+    let bytes = match std::fs::read(path) {
+        Ok(b) => b,
+        Err(e) => {
+            ai.set_err(format!("Read failed: {e}"));
+            return;
+        }
+    };
+    let mime = if filename.to_ascii_lowercase().ends_with(".png") {
+        "image/png"
+    } else {
+        "image/jpeg"
+    };
+    let url = format!(
+        "{}/api/projects/{}/floor-plans",
+        api_base(persist),
+        project_id
+    );
+    // ureq multipart
+    let boundary = "----interiorplannerboundary";
+    let mut body = Vec::new();
+    body.extend_from_slice(
+        format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{filename}\"\r\nContent-Type: {mime}\r\n\r\n"
+        )
+        .as_bytes(),
+    );
+    body.extend_from_slice(&bytes);
+    body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+
+    match ureq::post(&url)
+        .set(
+            "Content-Type",
+            &format!("multipart/form-data; boundary={boundary}"),
+        )
+        .send_bytes(&body)
+    {
+        Ok(resp) => match resp.into_json::<UploadDto>() {
+            Ok(up) => {
+                ai.floor_plan_id = Some(up.id);
+                ai.floor_plan_filename = Some(filename.clone());
+                ai.last_proposal_summary.clear();
+                ai.set_ok(format!("Uploaded {filename}"));
+            }
+            Err(e) => ai.set_err(format!("Upload response error: {e}")),
+        },
+        Err(ureq::Error::Status(404, resp)) => {
+            let msg = resp.into_string().unwrap_or_default();
+            ai.set_err(format!(
+                "Upload 404 (project missing on server?). Save server, then retry. {msg}"
+            ));
+        }
+        Err(ureq::Error::Status(code, resp)) => {
+            let msg = resp.into_string().unwrap_or_default();
+            ai.set_err(format!("Upload HTTP {code}: {msg}"));
+        }
+        Err(e) => ai.set_err(format!("Upload failed: {e}")),
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn upload_floor_plan(
+    _persist: &PersistState,
+    ai: &mut AiUiState,
+    _project_id: &str,
+    _path: &Path,
+) {
+    ai.status_line = "Floor plan upload requires native build + running server".into();
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn start_floor_analyze(
+    persist: &PersistState,
+    ai: &mut AiUiState,
+    workflow: &mut WorkflowState,
+) {
+    let Some(id) = ai.floor_plan_id.clone() else {
+        ai.status_line = "Upload a floor plan first".into();
+        return;
+    };
+    let url = format!("{}/api/floor-plans/{id}/analyze", api_base(persist));
+    match ureq::post(&url).call() {
+        Ok(resp) => match resp.into_json::<AnalyzeStartedDto>() {
+            Ok(started) => {
+                workflow.reset_acceptance();
+                ai.provider = started.provider.clone();
+                ai.floor_job_id = Some(started.job_id);
+                ai.set_busy(format!(
+                    "Analyze started (provider={}) — polling…",
+                    started.provider
+                ));
+            }
+            Err(e) => ai.set_err(format!("Analyze parse error: {e}")),
+        },
+        Err(ureq::Error::Status(code, resp)) => {
+            let msg = resp.into_string().unwrap_or_default();
+            ai.set_err(format!("Analyze HTTP {code}: {msg}"));
+        }
+        Err(e) => ai.set_err(format!("Analyze failed: {e}")),
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn start_floor_analyze(
+    _persist: &PersistState,
+    ai: &mut AiUiState,
+    _workflow: &mut WorkflowState,
+) {
+    ai.set_err("Analyze requires native build + server");
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn poll_jobs(
+    persist: &mut PersistState,
+    ai: &mut AiUiState,
+    workspace: &mut Workspace,
+    workflow: &mut WorkflowState,
+    camera_focus: [f32; 3],
+) {
+    if let Some(job_id) = ai.floor_job_id.clone() {
+        let url = format!("{}/api/jobs/{job_id}", api_base(persist));
+        if let Ok(resp) = ureq::get(&url).call() {
+            if let Ok(job) = resp.into_json::<JobStatusDto>() {
+                match job.state.as_str() {
+                    "completed" => {
+                        if let Some(fp) = job.floor_plan_result {
+                            let wall_n = fp
+                                .geometry
+                                .as_ref()
+                                .map(|g| g.walls.len())
+                                .unwrap_or(0);
+                            ai.last_proposal_summary = format!(
+                                "[{}] {} — {} room(s), {} wall solid(s)",
+                                fp.source,
+                                fp.summary,
+                                fp.rooms.len(),
+                                wall_n
+                            );
+                            ai.pending_floor_proposal = Some(fp);
+                            ai.floor_job_id = None;
+                            ai.busy = false;
+                            // Auto-preview into the scene, then hand off to Layout.
+                            preview_floor_plan(workspace, persist, ai, workflow, camera_focus);
+                        } else {
+                            ai.floor_job_id = None;
+                            ai.busy = false;
+                        }
+                    }
+                    "failed" => {
+                        ai.set_err(format!(
+                            "Floor analyze failed: {}",
+                            job.message.unwrap_or_default()
+                        ));
+                        ai.floor_job_id = None;
+                    }
+                    other => {
+                        ai.status_line = format!("Floor job: {other}");
+                    }
+                }
+            }
+        }
+    }
+
+    if let Some(job_id) = ai.furniture_job_id.clone() {
+        let url = format!("{}/api/jobs/{job_id}", api_base(persist));
+        if let Ok(resp) = ureq::get(&url).call() {
+            if let Ok(job) = resp.into_json::<JobStatusDto>() {
+                match job.state.as_str() {
+                    "completed" => {
+                        if let Some(fr) = job.furniture_result {
+                            ai.last_furniture_name = format!("[{}] {}", fr.source, fr.draft.name);
+                            // Build definition locally for placement
+                            let (product_url, brand, description, image_urls) =
+                                empty_product_meta();
+                            let def = FurnitureDefinition {
+                                id: fr.draft.id,
+                                name: fr.draft.name.clone(),
+                                category: fr.draft.category,
+                                dimensions: glam::Vec3::new(
+                                    fr.draft.width,
+                                    fr.draft.height,
+                                    fr.draft.depth,
+                                ),
+                                geometry: furniture::GeometrySpec::Composite {
+                                    recipe: fr.draft.recipe.unwrap_or(CompositeRecipe::Armchair),
+                                },
+                                materials: vec![furniture::MaterialSpec::solid(
+                                    "primary",
+                                    fr.draft.color.unwrap_or([0.5, 0.4, 0.3]),
+                                    0.75,
+                                )],
+                                complexity: ComplexityLevel::Medium,
+                                product_url,
+                                brand,
+                                description,
+                                image_urls,
+                            };
+                            ai.pending_definition = Some(def);
+                            ai.set_ok(format!("Furniture ready ({}) — Place to add", fr.source));
+                        }
+                        ai.furniture_job_id = None;
+                    }
+                    "failed" => {
+                        ai.set_err(format!(
+                            "Furniture analyze failed: {}",
+                            job.message.unwrap_or_default()
+                        ));
+                        ai.furniture_job_id = None;
+                    }
+                    other => ai.status_line = format!("Furniture job: {other}"),
+                }
+            }
+        }
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn poll_jobs(
+    _persist: &mut PersistState,
+    _ai: &mut AiUiState,
+    _workspace: &mut Workspace,
+    _workflow: &mut WorkflowState,
+    _camera_focus: [f32; 3],
+) {
+}
+
+/// Map the pending AI proposal into the live workspace as a Layout preview (not yet accepted).
+#[cfg(not(target_arch = "wasm32"))]
+pub fn preview_floor_plan(
+    workspace: &mut Workspace,
+    persist: &mut PersistState,
+    ai: &mut AiUiState,
+    workflow: &mut WorkflowState,
+    camera_focus: [f32; 3],
+) {
+    let had_furniture = !workspace.furniture.is_empty();
+    let Some(proposal) = ai.pending_floor_proposal.clone() else {
+        // Fallback: try server apply + reload if we somehow lost the local copy.
+        let Some(id) = ai.floor_plan_id.clone() else {
+            ai.set_err("No floor plan analysis to preview — Upload → Analyze first");
+            return;
+        };
+        let url = format!("{}/api/floor-plans/{id}/apply", api_base(persist));
+        match ureq::post(&url).call() {
+            Ok(_) => {
+                let pid = workspace.project.id.to_string();
+                crate::project_io::load_from_server(workspace, persist, &pid);
+                workflow.enter_layout_after_preview(workspace);
+                ai.set_ok("Previewed from server and reloaded into the scene — review Layout");
+            }
+            Err(e) => ai.set_err(format!("Preview failed: {e}")),
+        }
+        return;
+    };
+
+    if proposal.rooms.is_empty() {
+        ai.set_err("Proposal has no rooms to map");
+        return;
+    }
+
+    let rooms = proposal_rooms_to_domain(workspace.project.id, &proposal);
+    let solids = proposal_geometry_to_solids(&proposal);
+    let wall_n = solids.as_ref().map(|s| s.walls.len()).unwrap_or(0);
+    let count = rooms.len();
+    workspace.replace_rooms_from_analysis(rooms, solids);
+
+    // Persist replaced geometry on the server (also marks the floor-plan job as applied).
+    if let Some(id) = ai.floor_plan_id.clone() {
+        let url = format!("{}/api/floor-plans/{id}/apply", api_base(persist));
+        let _ = ureq::post(&url).call();
+    }
+    crate::project_io::save_to_server(workspace, persist, camera_focus);
+
+    let source = proposal.source.clone();
+    ai.pending_floor_proposal = None;
+    workflow.enter_layout_after_preview(workspace);
+
+    let mock_note = if source.eq_ignore_ascii_case("mock") {
+        " (mock template — not derived from your image pixels)"
+    } else {
+        ""
+    };
+    let furniture_note = if had_furniture {
+        " Existing furniture kept — may need repositioning."
+    } else {
+        ""
+    };
+    ai.set_ok(format!(
+        "Preview: {count} room(s), {wall_n} wall solid(s) from [{source}] — review Layout, then Accept.{mock_note}{furniture_note}"
+    ));
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn preview_floor_plan(
+    _workspace: &mut Workspace,
+    _persist: &mut PersistState,
+    ai: &mut AiUiState,
+    _workflow: &mut WorkflowState,
+    _camera_focus: [f32; 3],
+) {
+    ai.set_err("Preview requires native build + server");
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn upload_furniture_image(persist: &PersistState, ai: &mut AiUiState, path: &Path) {
+    let bytes = match std::fs::read(path) {
+        Ok(b) => b,
+        Err(e) => {
+            ai.status_line = format!("Read failed: {e}");
+            return;
+        }
+    };
+    let filename = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("furniture.jpg");
+    let mime = if filename.to_ascii_lowercase().ends_with(".png") {
+        "image/png"
+    } else {
+        "image/jpeg"
+    };
+    let url = format!("{}/api/furniture/analyze", api_base(persist));
+    let boundary = "----interiorfurnitureboundary";
+    let mut body = Vec::new();
+    body.extend_from_slice(
+        format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{filename}\"\r\nContent-Type: {mime}\r\n\r\n"
+        )
+        .as_bytes(),
+    );
+    body.extend_from_slice(&bytes);
+    body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+
+    match ureq::post(&url)
+        .set(
+            "Content-Type",
+            &format!("multipart/form-data; boundary={boundary}"),
+        )
+        .send_bytes(&body)
+    {
+        Ok(resp) => match resp.into_json::<AnalyzeStartedDto>() {
+            Ok(started) => {
+                ai.furniture_job_id = Some(started.job_id);
+                ai.status_line = format!("Furniture analyze started ({})", started.provider);
+            }
+            Err(e) => ai.status_line = format!("Furniture analyze parse: {e}"),
+        },
+        Err(ureq::Error::Status(code, resp)) => {
+            let msg = resp.into_string().unwrap_or_default();
+            ai.status_line = format!("Furniture analyze HTTP {code}: {msg}");
+        }
+        Err(e) => ai.status_line = format!("Furniture analyze failed: {e}"),
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn upload_furniture_image(_persist: &PersistState, ai: &mut AiUiState, _path: &Path) {
+    ai.status_line = "Furniture photo analyze requires native + server".into();
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn submit_manual_furniture(persist: &PersistState, ai: &mut AiUiState) {
+    let url = format!("{}/api/furniture/analyze/manual", api_base(persist));
+    let body = serde_json::json!({
+        "name": ai.manual_name,
+        "category": ai.manual_category,
+        "width": ai.manual_w,
+        "height": ai.manual_h,
+        "depth": ai.manual_d,
+        "product_url": if ai.product_url.trim().is_empty() { serde_json::Value::Null } else { serde_json::json!(ai.product_url.trim()) },
+        "brand": if ai.manual_brand.trim().is_empty() { serde_json::Value::Null } else { serde_json::json!(ai.manual_brand.trim()) },
+        "description": if ai.manual_description.trim().is_empty() { serde_json::Value::Null } else { serde_json::json!(ai.manual_description.trim()) },
+    });
+    match ureq::post(&url)
+        .set("Content-Type", "application/json")
+        .send_json(body)
+    {
+        Ok(resp) => match resp.into_json::<ManualRespDto>() {
+            Ok(m) => {
+                ai.pending_definition = Some(m.definition.clone());
+                ai.last_furniture_name = m.definition.name;
+                ai.status_line = "Manual definition ready — Place to add".into();
+            }
+            Err(e) => ai.status_line = format!("Manual parse error: {e}"),
+        },
+        Err(e) => {
+            // Offline fallback: build definition client-side
+            let def = local_manual_definition(ai);
+            ai.pending_definition = Some(def);
+            ai.status_line = format!("Offline manual definition (server: {e})");
+        }
+    }
+}
+
+fn local_manual_definition(ai: &AiUiState) -> FurnitureDefinition {
+    FurnitureDefinition {
+        id: ai
+            .manual_name
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() {
+                    c.to_ascii_lowercase()
+                } else {
+                    '_'
+                }
+            })
+            .collect(),
+        name: ai.manual_name.clone(),
+        category: ai.manual_category,
+        dimensions: glam::Vec3::new(ai.manual_w, ai.manual_h, ai.manual_d),
+        geometry: furniture::GeometrySpec::Composite {
+            recipe: CompositeRecipe::Armchair,
+        },
+        materials: vec![furniture::MaterialSpec::solid(
+            "primary",
+            [0.55, 0.42, 0.3],
+            0.75,
+        )],
+        complexity: ComplexityLevel::Medium,
+        product_url: if ai.product_url.trim().is_empty() {
+            None
+        } else {
+            Some(ai.product_url.trim().to_string())
+        },
+        brand: if ai.manual_brand.trim().is_empty() {
+            None
+        } else {
+            Some(ai.manual_brand.trim().to_string())
+        },
+        description: if ai.manual_description.trim().is_empty() {
+            None
+        } else {
+            Some(ai.manual_description.trim().to_string())
+        },
+        image_urls: Vec::new(),
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn submit_manual_furniture(_persist: &PersistState, ai: &mut AiUiState) {
+    ai.pending_definition = Some(local_manual_definition(ai));
+    ai.status_line = "Manual definition ready (local)".into();
+}
+
+#[derive(Debug, Deserialize)]
+struct FromUrlRespDto {
+    product: ProductInfoDto,
+    definition: FurnitureDefinition,
+}
+
+#[derive(Debug, Deserialize)]
+struct ProductInfoDto {
+    #[serde(default)]
+    needs_manual: bool,
+    #[serde(default)]
+    warnings: Vec<String>,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    brand: Option<String>,
+    #[serde(default)]
+    description: Option<String>,
+    #[serde(default)]
+    width_m: Option<f32>,
+    #[serde(default)]
+    height_m: Option<f32>,
+    #[serde(default)]
+    depth_m: Option<f32>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn import_product_url(persist: &PersistState, ai: &mut AiUiState) {
+    let url = ai.product_url.trim().to_string();
+    if url.is_empty() {
+        ai.set_err("Paste a product URL first");
+        return;
+    }
+    ai.set_busy("Fetching product page…");
+    let endpoint = format!("{}/api/furniture/from-url", api_base(persist));
+    let body = serde_json::json!({ "url": url });
+    match ureq::post(&endpoint)
+        .set("Content-Type", "application/json")
+        .send_json(body)
+    {
+        Ok(resp) => match resp.into_json::<FromUrlRespDto>() {
+            Ok(r) => {
+                // Prefill manual review fields
+                if let Some(n) = r.product.name {
+                    ai.manual_name = n;
+                }
+                if let Some(b) = r.product.brand {
+                    ai.manual_brand = b;
+                }
+                if let Some(d) = r.product.description {
+                    ai.manual_description = d;
+                }
+                if let Some(w) = r.product.width_m {
+                    ai.manual_w = w;
+                }
+                if let Some(h) = r.product.height_m {
+                    ai.manual_h = h;
+                }
+                if let Some(d) = r.product.depth_m {
+                    ai.manual_d = d;
+                }
+                ai.manual_category = r.definition.category;
+                ai.pending_definition = Some(r.definition.clone());
+                ai.last_furniture_name = r.definition.name.clone();
+                ai.last_import_warnings = r.product.warnings.join("; ");
+                ai.set_ok(if r.product.needs_manual {
+                    "Imported with gaps — review/edit manual fields, then Place"
+                } else {
+                    "Product imported — review and Place"
+                });
+            }
+            Err(e) => ai.set_err(format!("Import parse error: {e}")),
+        },
+        Err(ureq::Error::Status(code, resp)) => {
+            let msg = resp.into_string().unwrap_or_default();
+            ai.set_err(format!("Import HTTP {code}: {msg}"));
+        }
+        Err(e) => {
+            ai.set_err(format!(
+                "Import failed ({e}). Fill manual fields and Create manual definition."
+            ));
+        }
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn import_product_url(_persist: &PersistState, ai: &mut AiUiState) {
+    ai.set_err("Product URL import requires native editor + server");
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn pick_image_path() -> Option<std::path::PathBuf> {
+    rfd::FileDialog::new()
+        .add_filter("Images", &["png", "jpg", "jpeg"])
+        .pick_file()
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn pick_image_path() -> Option<std::path::PathBuf> {
+    None
+}

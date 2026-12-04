@@ -1,0 +1,15 @@
+[package]
+name = "collision"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+description = "Collision / overlap helpers for rooms and furniture (no UI)"
+
+[dependencies]
+domain = { workspace = true }
+furniture = { workspace = true }
+geometry = { workspace = true }
+glam = { workspace = true }
+serde = { workspace = true }

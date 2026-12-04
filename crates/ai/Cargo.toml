@@ -1,0 +1,31 @@
+[package]
+name = "ai"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+description = "AI provider traits, mock + OpenAI adapters (server-side only)"
+
+[features]
+default = []
+openai = ["dep:reqwest", "dep:base64", "dep:tracing"]
+
+[dependencies]
+domain = { workspace = true }
+furniture = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+async-trait = "0.1"
+uuid = { workspace = true }
+chrono = { workspace = true }
+glam = { workspace = true }
+tokio = { workspace = true, features = ["sync", "time", "rt"] }
+
+reqwest = { workspace = true, optional = true }
+base64 = { version = "0.22", optional = true }
+tracing = { workspace = true, optional = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

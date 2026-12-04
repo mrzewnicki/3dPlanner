@@ -1,0 +1,16 @@
+# Trunk config for Bevy WASM builds.
+# Install: cargo install trunk --locked
+# Run:     trunk serve --config apps/web/Trunk.toml
+# (from workspace root) or `trunk serve` from apps/web.
+
+[build]
+target = "web/index.html"
+dist = "dist"
+
+[watch]
+watch = ["src", "web", "../../crates"]
+
+[serve]
+addresses = ["127.0.0.1"]
+port = 8081
+open = false

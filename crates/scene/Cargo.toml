@@ -1,0 +1,18 @@
+[package]
+name = "scene"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+description = "Scene graph domain model and versioned project documents (Bevy-free)"
+
+[dependencies]
+domain = { workspace = true }
+furniture = { workspace = true }
+floorplan = { workspace = true }
+editor = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+glam = { workspace = true }

@@ -1,0 +1,78 @@
+use std::env;
+use std::net::IpAddr;
+use std::path::PathBuf;
+use thiserror::Error;
+
+#[derive(Debug, Clone)]
+pub struct Config {
+    pub host: IpAddr,
+    pub port: u16,
+    pub database_url: Option<String>,
+    /// Local asset root (filesystem). S3 comes later.
+    pub asset_root: PathBuf,
+    /// Raw OPENAI_API_KEY presence (never logged).
+    pub openai_key_present: bool,
+    /// Optional override: `mock` | `disabled` | (default auto).
+    #[allow(dead_code)]
+    pub ai_provider_env: Option<String>,
+}
+
+#[derive(Debug, Error)]
+pub enum ConfigError {
+    #[error("invalid HOST '{value}': {source}")]
+    InvalidHost {
+        value: String,
+        source: std::net::AddrParseError,
+    },
+    #[error("invalid PORT '{value}': {source}")]
+    InvalidPort {
+        value: String,
+        source: std::num::ParseIntError,
+    },
+}
+
+impl Config {
+    pub fn from_env() -> Result<Self, ConfigError> {
+        let host_raw = env::var("HOST").unwrap_or_else(|_| "127.0.0.1".to_string());
+        let host: IpAddr = host_raw
+            .parse()
+            .map_err(|source| ConfigError::InvalidHost {
+                value: host_raw.clone(),
+                source,
+            })?;
+
+        let port_raw = env::var("PORT").unwrap_or_else(|_| "8080".to_string());
+        let port: u16 = port_raw
+            .parse()
+            .map_err(|source| ConfigError::InvalidPort {
+                value: port_raw,
+                source,
+            })?;
+
+        let database_url = env::var("DATABASE_URL")
+            .ok()
+            .filter(|s| !s.trim().is_empty());
+
+        let asset_root = env::var("ASSET_ROOT")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| PathBuf::from("assets/uploads"));
+
+        let openai_key_present = env::var("OPENAI_API_KEY")
+            .ok()
+            .map(|s| !s.trim().is_empty())
+            .unwrap_or(false);
+
+        let ai_provider_env = env::var("AI_PROVIDER")
+            .ok()
+            .filter(|s| !s.trim().is_empty());
+
+        Ok(Self {
+            host,
+            port,
+            database_url,
+            asset_root,
+            openai_key_present,
+            ai_provider_env,
+        })
+    }
+}

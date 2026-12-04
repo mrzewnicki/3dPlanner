@@ -1,0 +1,35 @@
+# Rust
+/target/
+**/*.rs.bk
+# Keep Cargo.lock for reproducible app builds (workspace includes binaries).
+
+# Env / secrets
+.env
+.env.local
+*.pem
+
+# IDE / OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# WASM / Trunk
+dist/
+apps/web/dist/
+*.wasm
+pkg/
+
+# Logs
+*.log
+
+# Misc
+.cargo-cache/
+
+# Local AI / vision debug dumps (may contain plan geometry from user images)
+/debug/
+
+# Local project saves / uploads
+/projects/*.json
+/assets/uploads/

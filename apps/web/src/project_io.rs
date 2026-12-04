@@ -1,0 +1,386 @@
+//! Local JSON + optional HTTP project persistence (no Bevy handles in files).
+
+use bevy::prelude::*;
+use scene::ProjectDocument;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use crate::MainCamera;
+use crate::camera::OrbitCamera;
+use crate::workspace::Workspace;
+
+pub const LOCAL_PROJECTS_DIR: &str = "projects";
+pub const AUTOSAVE_FILENAME: &str = "autosave.json";
+pub const AUTOSAVE_INTERVAL_SECS: u64 = 30;
+
+#[derive(Resource)]
+pub struct PersistState {
+    pub status: String,
+    pub last_local_path: Option<PathBuf>,
+    pub server_url: String,
+    pub autosave_timer: Timer,
+    pub last_error: Option<String>,
+}
+
+impl Default for PersistState {
+    fn default() -> Self {
+        let server_url = std::env::var("INTERIOR_API_URL")
+            .unwrap_or_else(|_| "http://127.0.0.1:8080".to_string());
+        Self {
+            status: "Ready".into(),
+            last_local_path: None,
+            server_url,
+            autosave_timer: Timer::new(
+                Duration::from_secs(AUTOSAVE_INTERVAL_SECS),
+                TimerMode::Repeating,
+            ),
+            last_error: None,
+        }
+    }
+}
+
+fn projects_dir() -> PathBuf {
+    PathBuf::from(LOCAL_PROJECTS_DIR)
+}
+
+fn autosave_path() -> PathBuf {
+    projects_dir().join(AUTOSAVE_FILENAME)
+}
+
+fn ensure_projects_dir() -> Result<(), String> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        std::fs::create_dir_all(projects_dir()).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+pub fn document_from_workspace(
+    workspace: &Workspace,
+    camera_focus: [f32; 3],
+) -> Result<ProjectDocument, String> {
+    let mut doc = workspace.to_document(camera_focus);
+    doc.touch();
+    doc.validate().map_err(|e| e.to_string())?;
+    Ok(doc)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn write_json_file(path: &Path, doc: &ProjectDocument) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let json = doc.to_json_string().map_err(|e| e.to_string())?;
+    std::fs::write(path, json).map_err(|e| e.to_string())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn read_json_file(path: &Path) -> Result<ProjectDocument, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    ProjectDocument::from_json_str(&text).map_err(|e| e.to_string())
+}
+
+#[cfg(target_arch = "wasm32")]
+fn wasm_storage() -> Result<web_sys::Storage, String> {
+    let window = web_sys::window().ok_or_else(|| "no window".to_string())?;
+    window
+        .local_storage()
+        .map_err(|_| "localStorage blocked".to_string())?
+        .ok_or_else(|| "localStorage unavailable".to_string())
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn write_json_file(path: &Path, doc: &ProjectDocument) -> Result<(), String> {
+    let key = format!("interior-designer:{}", path.to_string_lossy());
+    let json = doc.to_json_string().map_err(|e| e.to_string())?;
+    wasm_storage()?
+        .set_item(&key, &json)
+        .map_err(|_| "set_item failed".into())
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn read_json_file(path: &Path) -> Result<ProjectDocument, String> {
+    let key = format!("interior-designer:{}", path.to_string_lossy());
+    let text = wasm_storage()?
+        .get_item(&key)
+        .map_err(|_| "get_item failed".to_string())?
+        .ok_or_else(|| format!("no saved project at {key}"))?;
+    ProjectDocument::from_json_str(&text).map_err(|e| e.to_string())
+}
+
+fn default_save_path(workspace: &Workspace) -> PathBuf {
+    let safe_name: String = workspace
+        .project
+        .name
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .collect();
+    projects_dir().join(format!("{safe_name}_{}.json", workspace.project.id))
+}
+
+pub fn save_local(
+    workspace: &mut Workspace,
+    persist: &mut PersistState,
+    camera_focus: [f32; 3],
+    path: Option<PathBuf>,
+) {
+    match (|| -> Result<PathBuf, String> {
+        ensure_projects_dir()?;
+        let doc = document_from_workspace(workspace, camera_focus)?;
+        let path = path.unwrap_or_else(|| {
+            persist
+                .last_local_path
+                .clone()
+                .unwrap_or_else(|| default_save_path(workspace))
+        });
+        write_json_file(&path, &doc)?;
+        Ok(path)
+    })() {
+        Ok(path) => {
+            workspace.mark_clean();
+            persist.last_local_path = Some(path.clone());
+            persist.last_error = None;
+            persist.status = format!("Saved locally → {}", path.display());
+        }
+        Err(err) => {
+            persist.last_error = Some(err.clone());
+            persist.status = format!("Save failed: {err}");
+        }
+    }
+}
+
+pub fn load_local(workspace: &mut Workspace, persist: &mut PersistState, path: Option<PathBuf>) {
+    match (|| -> Result<(PathBuf, ProjectDocument), String> {
+        let path = path
+            .or_else(|| persist.last_local_path.clone())
+            .unwrap_or_else(autosave_path);
+        let doc = read_json_file(&path)?;
+        Ok((path, doc))
+    })() {
+        Ok((path, doc)) => match workspace.apply_document(doc) {
+            Ok(()) => {
+                persist.last_local_path = Some(path.clone());
+                persist.last_error = None;
+                persist.status = format!("Loaded ← {}", path.display());
+                workspace.pending_camera_fit = true;
+            }
+            Err(err) => {
+                persist.last_error = Some(err.to_string());
+                persist.status = format!("Load validation failed: {err}");
+            }
+        },
+        Err(err) => {
+            persist.last_error = Some(err.clone());
+            persist.status = format!("Load failed: {err}");
+        }
+    }
+}
+
+/// Crash-recovery: restore `projects/autosave.json` when present.
+pub fn load_autosave_on_startup(mut workspace: ResMut<Workspace>, mut persist: ResMut<PersistState>) {
+    let path = autosave_path();
+    if !path.is_file() {
+        return;
+    }
+    load_local(&mut workspace, &mut persist, Some(path));
+}
+
+pub fn autosave_if_needed(
+    workspace: &mut Workspace,
+    persist: &mut PersistState,
+    camera_focus: [f32; 3],
+) {
+    if !workspace.dirty {
+        return;
+    }
+    match (|| -> Result<(), String> {
+        ensure_projects_dir()?;
+        let doc = document_from_workspace(workspace, camera_focus)?;
+        write_json_file(&autosave_path(), &doc)?;
+        Ok(())
+    })() {
+        Ok(()) => {
+            // Keep dirty so an explicit Save still updates the named file;
+            // autosave is a crash-recovery copy.
+            persist.status = format!("Autosaved → {}", autosave_path().display());
+            persist.last_error = None;
+        }
+        Err(err) => {
+            persist.last_error = Some(err.clone());
+            persist.status = format!("Autosave failed: {err}");
+        }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn pick_save_path(workspace: &Workspace) -> Option<PathBuf> {
+    let _ = ensure_projects_dir();
+    rfd::FileDialog::new()
+        .set_title("Save project")
+        .add_filter("Interior Designer project", &["json"])
+        .set_file_name(format!("{}.json", workspace.project.name.replace(' ', "_")))
+        .set_directory(projects_dir())
+        .save_file()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn pick_open_path() -> Option<PathBuf> {
+    let _ = ensure_projects_dir();
+    rfd::FileDialog::new()
+        .set_title("Open project")
+        .add_filter("Interior Designer project", &["json"])
+        .set_directory(projects_dir())
+        .pick_file()
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn pick_save_path(_workspace: &Workspace) -> Option<PathBuf> {
+    Some(projects_dir().join("browser_project.json"))
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn pick_open_path() -> Option<PathBuf> {
+    Some(projects_dir().join("browser_project.json"))
+}
+
+/// POST/PUT document to the Axum API when reachable.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn save_to_server(
+    workspace: &mut Workspace,
+    persist: &mut PersistState,
+    camera_focus: [f32; 3],
+) {
+    match (|| -> Result<String, String> {
+        let doc = document_from_workspace(workspace, camera_focus)?;
+        let url = format!(
+            "{}/api/projects/{}",
+            persist.server_url.trim_end_matches('/'),
+            doc.project.id
+        );
+        let body = doc.to_json_string().map_err(|e| e.to_string())?;
+
+        // Try PUT update; on 404 create via POST.
+        let put = ureq::put(&url)
+            .set("Content-Type", "application/json")
+            .send_string(&body);
+        match put {
+            Ok(resp) if (200..300).contains(&resp.status()) => {
+                Ok(format!("Saved to server ({})", doc.project.id))
+            }
+            Ok(resp) if resp.status() == 404 => {
+                let create_url =
+                    format!("{}/api/projects", persist.server_url.trim_end_matches('/'));
+                let created = ureq::post(&create_url)
+                    .set("Content-Type", "application/json")
+                    .send_string(&body)
+                    .map_err(|e| e.to_string())?;
+                if !(200..300).contains(&created.status()) {
+                    return Err(format!("create failed: HTTP {}", created.status()));
+                }
+                Ok(format!("Created on server ({})", doc.project.id))
+            }
+            Ok(resp) => Err(format!("server HTTP {}", resp.status())),
+            Err(ureq::Error::Status(code, resp)) => {
+                let msg = resp.into_string().unwrap_or_default();
+                if code == 404 {
+                    let create_url =
+                        format!("{}/api/projects", persist.server_url.trim_end_matches('/'));
+                    let created = ureq::post(&create_url)
+                        .set("Content-Type", "application/json")
+                        .send_string(&body)
+                        .map_err(|e| e.to_string())?;
+                    if !(200..300).contains(&created.status()) {
+                        return Err(format!("create failed: HTTP {}", created.status()));
+                    }
+                    return Ok(format!("Created on server ({})", doc.project.id));
+                }
+                Err(format!("server HTTP {code}: {msg}"))
+            }
+            Err(e) => Err(format!("server unreachable ({e}) — use local Save instead")),
+        }
+    })() {
+        Ok(msg) => {
+            workspace.mark_clean();
+            // Also keep a local copy.
+            let _ = ensure_projects_dir();
+            if let Ok(doc) = document_from_workspace(workspace, camera_focus) {
+                let path = persist
+                    .last_local_path
+                    .clone()
+                    .unwrap_or_else(|| default_save_path(workspace));
+                let _ = write_json_file(&path, &doc);
+                persist.last_local_path = Some(path);
+            }
+            persist.last_error = None;
+            persist.status = msg;
+        }
+        Err(err) => {
+            persist.last_error = Some(err.clone());
+            persist.status = format!("Server save failed: {err}");
+        }
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn save_to_server(
+    _workspace: &mut Workspace,
+    persist: &mut PersistState,
+    _camera_focus: [f32; 3],
+) {
+    persist.status = "Server save from WASM not wired yet — use local Save".into();
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn load_from_server(workspace: &mut Workspace, persist: &mut PersistState, id: &str) {
+    match (|| -> Result<ProjectDocument, String> {
+        let url = format!(
+            "{}/api/projects/{}",
+            persist.server_url.trim_end_matches('/'),
+            id.trim()
+        );
+        let resp = ureq::get(&url).call().map_err(|e| e.to_string())?;
+        let text = resp.into_string().map_err(|e| e.to_string())?;
+        ProjectDocument::from_json_str(&text).map_err(|e| e.to_string())
+    })() {
+        Ok(doc) => match workspace.apply_document(doc) {
+            Ok(()) => {
+                persist.last_error = None;
+                persist.status = format!("Loaded from server ({id})");
+            }
+            Err(err) => {
+                persist.last_error = Some(err.to_string());
+                persist.status = format!("Server load validation failed: {err}");
+            }
+        },
+        Err(err) => {
+            persist.last_error = Some(err.clone());
+            persist.status = format!("Server load failed: {err}");
+        }
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn load_from_server(_workspace: &mut Workspace, persist: &mut PersistState, _id: &str) {
+    persist.status = "Server load from WASM not wired yet — use local Load".into();
+}
+
+pub fn camera_focus_array(query: &Query<&OrbitCamera, With<MainCamera>>) -> [f32; 3] {
+    query
+        .single()
+        .map(|o| [o.focus.x, o.focus.y, o.focus.z])
+        .unwrap_or([0.0, 0.0, 0.0])
+}
+
+/// Periodic autosave while the project is dirty.
+pub fn autosave_system(
+    time: Res<Time>,
+    mut workspace: ResMut<Workspace>,
+    mut persist: ResMut<PersistState>,
+    cameras: Query<&OrbitCamera, With<MainCamera>>,
+) {
+    if !persist.autosave_timer.tick(time.delta()).just_finished() {
+        return;
+    }
+    let focus = camera_focus_array(&cameras);
+    autosave_if_needed(&mut workspace, &mut persist, focus);
+}
