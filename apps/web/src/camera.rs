@@ -310,11 +310,7 @@ pub fn orbit_camera(
         && windows
             .single()
             .ok()
-            .and_then(|window| {
-                window
-                    .cursor_position()
-                    .map(|cursor| (window, cursor))
-            })
+            .and_then(|window| window.cursor_position().map(|cursor| (window, cursor)))
             .is_some_and(|(window, cursor)| !viewport_hole.contains_cursor(window, cursor));
 
     let view_2d = workspace.editor.view_mode == ViewMode::TopDown2D;

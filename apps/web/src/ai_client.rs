@@ -51,6 +51,7 @@ pub struct AiUiState {
     pub manual_description: String,
     /// Product URL import (Phase 7).
     pub product_url: String,
+    pub imported_image_urls: Vec<String>,
     pub last_import_warnings: String,
     pub pending_definition: Option<FurnitureDefinition>,
     pub poll_timer: f32,
@@ -82,6 +83,7 @@ impl AiUiState {
             manual_brand: String::new(),
             manual_description: String::new(),
             product_url: String::new(),
+            imported_image_urls: Vec::new(),
             last_import_warnings: String::new(),
             pending_definition: None,
             poll_timer: 0.0,
@@ -735,6 +737,7 @@ fn apply_product_import(ai: &mut AiUiState, r: FromUrlRespDto) {
         ai.manual_d = d;
     }
     ai.manual_category = r.definition.category;
+    ai.imported_image_urls = r.product.image_urls;
     ai.pending_definition = Some(r.definition.clone());
     ai.last_furniture_name = r.definition.name.clone();
     ai.last_import_warnings = r.product.warnings.join("; ");
@@ -1398,6 +1401,8 @@ struct ProductInfoDto {
     brand: Option<String>,
     #[serde(default)]
     description: Option<String>,
+    #[serde(default)]
+    image_urls: Vec<String>,
     #[serde(default)]
     width_m: Option<f32>,
     #[serde(default)]

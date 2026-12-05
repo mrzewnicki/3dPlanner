@@ -10,5 +10,5 @@
     "sqlx": "0.9.1"
   },
   "apps": ["apps/web", "apps/server"],
-  "docs": ["README.md", "docs/PLAN.md"]
+  "docs": ["README.md", "docs/PLAN.md", "docs/image-to-3d/model-selection.md"]
 }

@@ -30,6 +30,16 @@ pkg/
 # Local AI / vision debug dumps (may contain plan geometry from user images)
 /debug/
 
-# Local project saves / uploads
+# Local project saves / uploads / generated 3D assets
 /projects/*.json
 /assets/uploads/
+/assets/furniture-assets/
+
+# Local AI runtime, model weights, caches, and logs (never commit weights/venvs)
+/runtime/
+/models/
+/.cache/
+/logs/
+workers/image-to-3d/__pycache__/
+workers/image-to-3d/**/__pycache__/
+

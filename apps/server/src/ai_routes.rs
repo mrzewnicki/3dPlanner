@@ -50,11 +50,7 @@ async fn upload_floor_plan(
     mut multipart: Multipart,
 ) -> Result<(axum::http::StatusCode, Json<UploadResponse>), AppError> {
     // Ensure project exists (client should auto-save first; keep a clear 404 if not).
-    if let Err(err) = state
-        .projects()
-        .get(ProjectId::from_uuid(project_id))
-        .await
-    {
+    if let Err(err) = state.projects().get(ProjectId::from_uuid(project_id)).await {
         return Err(match err {
             storage::StorageError::NotFound(_) => AppError::not_found(format!(
                 "project {project_id} is not on the server yet — click Save server, or upload again (the editor will sync the project automatically)"
@@ -328,8 +324,15 @@ async fn furniture_from_url(
     }))
 }
 
-async fn furniture_library() -> Json<Vec<FurnitureDefinition>> {
-    Json(default_library())
+async fn furniture_library(State(state): State<AppState>) -> Json<Vec<FurnitureDefinition>> {
+    let mut lib = default_library();
+    let approved = state.image3d().list_approved_definitions().await;
+    for item in approved {
+        if !lib.iter().any(|existing| existing.id == item.id) {
+            lib.push(item);
+        }
+    }
+    Json(lib)
 }
 
 #[derive(Debug, Serialize)]

@@ -1,8 +1,8 @@
 //! Extruded wall solids from floor-plane centerlines (AI / CAD style).
 
+use crate::GeometryError;
 use crate::mesh::MeshData;
 use crate::room_mesh::OpeningSpan;
-use crate::GeometryError;
 use glam::{Vec2, Vec3};
 
 /// Axis-aligned or arbitrary wall solid on the XZ floor plane.
@@ -88,17 +88,7 @@ pub fn build_wall_solid_mesh(
             let sill = o.sill.clamp(0.0, spec.height);
             let top = o.top().clamp(0.0, spec.height);
             if sill > 1e-4 {
-                push_solid_column(
-                    &mut mesh,
-                    spec.start,
-                    dir,
-                    right,
-                    a0,
-                    a1,
-                    0.0,
-                    sill,
-                    half_t,
-                );
+                push_solid_column(&mut mesh, spec.start, dir, right, a0, a1, 0.0, sill, half_t);
             }
             if top < spec.height - 1e-4 {
                 push_solid_column(
@@ -125,7 +115,11 @@ pub fn build_wall_solid_mesh(
 pub fn build_polygon_slab_mesh(polygon: &[Vec2]) -> Result<MeshData, GeometryError> {
     let mut pts: Vec<Vec2> = Vec::with_capacity(polygon.len());
     for &p in polygon {
-        if pts.last().map(|q: &Vec2| q.distance(p) < 1e-4).unwrap_or(false) {
+        if pts
+            .last()
+            .map(|q: &Vec2| q.distance(p) < 1e-4)
+            .unwrap_or(false)
+        {
             continue;
         }
         pts.push(p);
@@ -171,8 +165,8 @@ pub fn build_polygon_slab_mesh(polygon: &[Vec2]) -> Result<MeshData, GeometryErr
             let p_prev = pts[idx[(i + m - 1) % m]];
             let p_curr = pts[idx[i]];
             let p_next = pts[idx[(i + 1) % m]];
-            let cross =
-                (p_curr.x - p_prev.x) * (p_next.y - p_curr.y) - (p_curr.y - p_prev.y) * (p_next.x - p_curr.x);
+            let cross = (p_curr.x - p_prev.x) * (p_next.y - p_curr.y)
+                - (p_curr.y - p_prev.y) * (p_next.x - p_curr.x);
             if cross <= 1e-6 {
                 continue;
             }

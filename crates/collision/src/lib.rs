@@ -38,6 +38,145 @@ impl CollisionWarning {
     }
 }
 
+/// Simplified collision representation for procedural and imported furniture.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum CollisionGeometrySpec {
+    /// Default fast oriented floor bounding box derived from `dimensions` + `yaw`.
+    #[default]
+    BoundingBox,
+    /// Simplified 2D convex footprint polygon in local XZ space (never raw dense triangles).
+    ConvexFootprint { hull_xz: Vec<[f32; 2]> },
+}
+
+/// Compute a simplified counter-clockwise 2D convex hull in XZ (`max_vertices` cap, default <= 24).
+pub fn compute_convex_hull_xz(points: &[[f32; 2]], max_vertices: usize) -> Vec<[f32; 2]> {
+    if points.is_empty() {
+        return Vec::new();
+    }
+    // Quantize slightly to deduplicate dense mesh vertices on XZ.
+    let mut pts: Vec<[f32; 2]> = points
+        .iter()
+        .filter(|p| p[0].is_finite() && p[1].is_finite())
+        .map(|p| {
+            [
+                (p[0] * 1000.0).round() / 1000.0,
+                (p[1] * 1000.0).round() / 1000.0,
+            ]
+        })
+        .collect();
+    pts.sort_by(|a, b| {
+        a[0].partial_cmp(&b[0])
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| a[1].partial_cmp(&b[1]).unwrap_or(std::cmp::Ordering::Equal))
+    });
+    pts.dedup_by(|a, b| (a[0] - b[0]).abs() < 1e-4 && (a[1] - b[1]).abs() < 1e-4);
+    if pts.len() <= 2 {
+        return pts;
+    }
+
+    let cross = |o: [f32; 2], a: [f32; 2], b: [f32; 2]| -> f32 {
+        (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+    };
+
+    let mut lower: Vec<[f32; 2]> = Vec::new();
+    for &p in &pts {
+        while lower.len() >= 2 && cross(lower[lower.len() - 2], lower[lower.len() - 1], p) <= 0.0 {
+            lower.pop();
+        }
+        lower.push(p);
+    }
+
+    let mut upper: Vec<[f32; 2]> = Vec::new();
+    for &p in pts.iter().rev() {
+        while upper.len() >= 2 && cross(upper[upper.len() - 2], upper[upper.len() - 1], p) <= 0.0 {
+            upper.pop();
+        }
+        upper.push(p);
+    }
+
+    lower.pop();
+    upper.pop();
+    lower.extend(upper);
+
+    let cap = max_vertices.max(4);
+    if lower.len() > cap {
+        let step = lower.len() as f32 / cap as f32;
+        (0..cap)
+            .map(|i| lower[((i as f32 * step).floor() as usize).min(lower.len() - 1)])
+            .collect()
+    } else {
+        lower
+    }
+}
+
+/// World-space floor AABB for a convex XZ footprint rotated by `instance.yaw` and scaled to `instance.dimensions` if resized.
+pub fn convex_footprint_floor_aabb(
+    instance: &FurnitureInstance,
+    hull_xz: &[[f32; 2]],
+    base_dimensions: Option<Vec3>,
+) -> Aabb2 {
+    if hull_xz.len() < 3 {
+        return furniture_floor_aabb(instance);
+    }
+    let (sx, sz) = match base_dimensions {
+        Some(base) if base.x > 1e-4 && base.z > 1e-4 => (
+            instance.dimensions.x / base.x,
+            instance.dimensions.z / base.z,
+        ),
+        _ => (1.0, 1.0),
+    };
+    let cos = instance.yaw.cos();
+    let sin = instance.yaw.sin();
+    let mut min = Vec2::splat(f32::INFINITY);
+    let mut max = Vec2::splat(f32::NEG_INFINITY);
+    for p in hull_xz {
+        let lx = p[0] * sx;
+        let lz = p[1] * sz;
+        let world = Vec2::new(
+            instance.position.x + lx * cos - lz * sin,
+            instance.position.z + lx * sin + lz * cos,
+        );
+        min = min.min(world);
+        max = max.max(world);
+    }
+    Aabb2 { min, max }
+}
+
+/// Separating Axis Theorem (SAT) overlap test for two convex 2D polygons in world XZ space.
+pub fn convex_polygons_overlap(poly_a: &[Vec2], poly_b: &[Vec2]) -> bool {
+    if poly_a.len() < 3 || poly_b.len() < 3 {
+        return false;
+    }
+    for poly in [poly_a, poly_b] {
+        for i in 0..poly.len() {
+            let p1 = poly[i];
+            let p2 = poly[(i + 1) % poly.len()];
+            let edge = p2 - p1;
+            let axis = Vec2::new(-edge.y, edge.x);
+            if axis.length_squared() < 1e-10 {
+                continue;
+            }
+            let (mut min_a, mut max_a) = (f32::INFINITY, f32::NEG_INFINITY);
+            for &v in poly_a {
+                let proj = v.dot(axis);
+                min_a = min_a.min(proj);
+                max_a = max_a.max(proj);
+            }
+            let (mut min_b, mut max_b) = (f32::INFINITY, f32::NEG_INFINITY);
+            for &v in poly_b {
+                let proj = v.dot(axis);
+                min_b = min_b.min(proj);
+                max_b = max_b.max(proj);
+            }
+            if max_a < min_b || max_b < min_a {
+                return false;
+            }
+        }
+    }
+    true
+}
+
 /// Returns true when two floor AABBs overlap.
 pub fn aabbs_overlap(a: Aabb2, b: Aabb2) -> bool {
     a.intersects(b)
@@ -861,7 +1000,12 @@ mod tests {
         let center = Vec2::new(room.origin_x, room.origin_z);
         let r = WALK_RADIUS_DEFAULT;
         assert!(walkable_contains(center, r, std::slice::from_ref(&room)));
-        assert!(is_walk_position_allowed(center, r, std::slice::from_ref(&room), &[]));
+        assert!(is_walk_position_allowed(
+            center,
+            r,
+            std::slice::from_ref(&room),
+            &[]
+        ));
 
         let sofa = FurnitureInstance::new(
             "sofa".into(),

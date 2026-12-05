@@ -4,6 +4,8 @@ mod camera;
 mod cardinal_markers;
 mod furnish_guides;
 mod furniture_render;
+mod glb_assets;
+mod image3d_client;
 mod journey;
 mod lighting_sync;
 mod measurement_draw;
@@ -33,8 +35,10 @@ use cardinal_markers::{setup_cardinal_markers, sync_cardinal_markers};
 use furnish_guides::{draw_furnish_guide_labels, draw_furnish_measurement_guides};
 use furniture_render::{
     setup_furniture_materials, sync_furniture_materials, sync_furniture_meshes,
-    sync_furniture_transforms,
+    sync_furniture_transforms, sync_preview3d_visual,
 };
+use glb_assets::{poll_glb_asset_loads_system, register_generated_glb_source};
+use image3d_client::{Image3dUiState, poll_image3d_system};
 use journey::{
     JourneyState, journey_camera, journey_stage_active, journey_stage_inactive, sync_journey_mode,
 };
@@ -44,7 +48,6 @@ use picking::{
     configure_selection_gizmos, draw_selection_gizmos, handle_editor_shortcuts,
     handle_pick_and_drag, handle_scroll_rotate,
 };
-use ui::{EguiViewportHole, draw_shell};
 use project_io::{PersistState, autosave_system, load_autosave_on_startup};
 use room_render::{
     setup_room_materials, sync_blueprint_presentation, sync_ceiling_visibility,
@@ -52,6 +55,7 @@ use room_render::{
 };
 use scene_setup::setup_scene;
 use surface_materials::CLEAR_COLOR_NORMAL;
+use ui::{EguiViewportHole, draw_shell};
 use workflow::WorkflowState;
 use workspace::Workspace;
 
@@ -59,102 +63,107 @@ fn main() {
     #[cfg(target_arch = "wasm32")]
     console_error_panic_hook::set_once();
 
-    App::new()
-        .add_plugins(DefaultPlugins.set(WindowPlugin {
-            primary_window: Some(Window {
-                title: "Space Designer".into(),
-                resolution: (1280, 720).into(),
-                canvas: Some("#bevy-canvas".into()),
-                fit_canvas_to_parent: true,
-                prevent_default_event_handling: true,
-                ..default()
-            }),
+    let mut app = App::new();
+    let glb_cache = register_generated_glb_source(&mut app);
+
+    app.add_plugins(DefaultPlugins.set(WindowPlugin {
+        primary_window: Some(Window {
+            title: "Space Designer".into(),
+            resolution: (1280, 720).into(),
+            canvas: Some("#bevy-canvas".into()),
+            fit_canvas_to_parent: true,
+            prevent_default_event_handling: true,
             ..default()
-        }))
-        .add_plugins(EguiPlugin::default())
-        .init_gizmo_group::<SelectionOutlineGizmos>()
-        .init_gizmo_group::<FurnitureSelectionGizmos>()
-        .init_resource::<Workspace>()
-        .init_resource::<DragSession>()
-        .init_resource::<NudgeGuideSession>()
-        .init_resource::<PersistState>()
-        .init_resource::<WorkflowState>()
-        .init_resource::<JourneyState>()
-        .init_resource::<EguiViewportHole>()
-        .init_resource::<AppliedLightingKey>()
-        .insert_resource(AiUiState::new())
-        .insert_resource(ClearColor(CLEAR_COLOR_NORMAL))
-        .insert_resource(GlobalAmbientLight {
-            color: Color::srgb(0.92, 0.94, 1.0),
-            brightness: 220.0,
-            ..default()
-        })
-        .add_systems(
-            PreUpdate,
-            configure_egui_manual.after(EguiPreUpdateSet::InitContexts),
-        )
-        .add_systems(
-            Startup,
+        }),
+        ..default()
+    }))
+    .add_plugins(EguiPlugin::default())
+    .init_gizmo_group::<SelectionOutlineGizmos>()
+    .init_gizmo_group::<FurnitureSelectionGizmos>()
+    .init_resource::<Workspace>()
+    .init_resource::<DragSession>()
+    .init_resource::<NudgeGuideSession>()
+    .init_resource::<PersistState>()
+    .init_resource::<WorkflowState>()
+    .init_resource::<JourneyState>()
+    .init_resource::<EguiViewportHole>()
+    .init_resource::<AppliedLightingKey>()
+    .init_resource::<Image3dUiState>()
+    .insert_resource(glb_cache)
+    .insert_resource(AiUiState::new())
+    .insert_resource(ClearColor(CLEAR_COLOR_NORMAL))
+    .insert_resource(GlobalAmbientLight {
+        color: Color::srgb(0.92, 0.94, 1.0),
+        brightness: 220.0,
+        ..default()
+    })
+    .add_systems(
+        PreUpdate,
+        configure_egui_manual.after(EguiPreUpdateSet::InitContexts),
+    )
+    .add_systems(
+        Startup,
+        (
+            configure_selection_gizmos,
+            setup_scene,
+            setup_room_materials,
+            setup_furniture_materials,
+            setup_cardinal_markers,
+            load_autosave_on_startup,
+        ),
+    )
+    .add_systems(
+        Update,
+        (
             (
-                configure_selection_gizmos,
-                setup_scene,
-                setup_room_materials,
-                setup_furniture_materials,
-                setup_cardinal_markers,
-                load_autosave_on_startup,
-            ),
-        )
-        .add_systems(
-            Update,
+                handle_editor_shortcuts
+                    .run_if(not(bevy_egui::input::egui_wants_any_keyboard_input)),
+                handle_scroll_rotate.run_if(not(egui_wants_any_pointer_input)),
+                handle_pick_and_drag.run_if(not(egui_wants_any_pointer_input)),
+                sync_room_geometry,
+                sync_surface_materials,
+                sync_blueprint_presentation,
+                sync_scene_lighting,
+                sync_cardinal_markers,
+                sync_ceiling_visibility,
+                sync_door_leaf_open,
+                sync_wall_cutaway,
+                poll_glb_asset_loads_system,
+                sync_furniture_meshes,
+                sync_furniture_materials,
+                sync_preview3d_visual,
+            )
+                .chain(),
             (
-                (
-                    handle_editor_shortcuts
-                        .run_if(not(bevy_egui::input::egui_wants_any_keyboard_input)),
-                    handle_scroll_rotate.run_if(not(egui_wants_any_pointer_input)),
-                    handle_pick_and_drag.run_if(not(egui_wants_any_pointer_input)),
-                    sync_room_geometry,
-                    sync_surface_materials,
-                    sync_blueprint_presentation,
-                    sync_scene_lighting,
-                    sync_cardinal_markers,
-                    sync_ceiling_visibility,
-                    sync_door_leaf_open,
-                    sync_wall_cutaway,
-                    sync_furniture_meshes,
-                    sync_furniture_materials,
-                )
-                    .chain(),
-                (
-                    sync_furniture_transforms,
-                    // Journey enter/leave first so view_mode restore happens before orbit sync.
-                    sync_journey_mode,
-                    sync_view_mode.run_if(journey_stage_inactive),
-                    fit_camera_to_layout.run_if(journey_stage_inactive),
-                    apply_pending_camera_focus.run_if(journey_stage_inactive),
-                    journey_camera.run_if(journey_stage_active),
-                    orbit_camera
-                        .run_if(journey_stage_inactive)
-                        .run_if(not(egui_wants_any_pointer_input)),
-                    draw_blueprint_overlay,
-                    draw_selection_gizmos,
-                    draw_furnish_measurement_guides,
-                    autosave_system,
-                    ai_poll_system,
-                )
-                    .chain(),
+                sync_furniture_transforms,
+                // Journey enter/leave first so view_mode restore happens before orbit sync.
+                sync_journey_mode,
+                sync_view_mode.run_if(journey_stage_inactive),
+                fit_camera_to_layout.run_if(journey_stage_inactive),
+                apply_pending_camera_focus.run_if(journey_stage_inactive),
+                journey_camera.run_if(journey_stage_active),
+                orbit_camera
+                    .run_if(journey_stage_inactive)
+                    .run_if(not(egui_wants_any_pointer_input)),
+                draw_blueprint_overlay,
+                draw_selection_gizmos,
+                draw_furnish_measurement_guides,
+                autosave_system,
+                ai_poll_system,
+                poll_image3d_system,
             )
                 .chain(),
         )
-        .add_systems(
-            PostUpdate,
-            egui_frame_system.in_set(EguiPostUpdateSet::EndPass),
-        )
-        .run();
+            .chain(),
+    )
+    .add_systems(
+        PostUpdate,
+        egui_frame_system.in_set(EguiPostUpdateSet::EndPass),
+    )
+    .run();
 }
 
-fn configure_egui_manual(
-    mut settings: Query<&mut EguiContextSettings, With<PrimaryEguiContext>>,
-) {
+fn configure_egui_manual(mut settings: Query<&mut EguiContextSettings, With<PrimaryEguiContext>>) {
     if let Ok(mut settings) = settings.single_mut() {
         settings.run_manually = true;
     }
@@ -172,6 +181,7 @@ fn egui_frame_system(
     mut workspace: ResMut<Workspace>,
     mut persist: ResMut<PersistState>,
     mut ai: ResMut<AiUiState>,
+    mut image3d: ResMut<Image3dUiState>,
     mut workflow: ResMut<WorkflowState>,
     mut journey: ResMut<JourneyState>,
     orbit_cameras: Query<&OrbitCamera, With<MainCamera>>,
@@ -192,6 +202,7 @@ fn egui_frame_system(
             &mut workspace,
             &mut persist,
             &mut ai,
+            &mut image3d,
             &mut workflow,
             &mut journey,
             focus,

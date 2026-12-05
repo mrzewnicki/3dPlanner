@@ -185,10 +185,7 @@ pub fn handle_pick_and_drag(
     // Side panels sit on the background layer, so egui does not report them as
     // "pointer over UI". Without this, a slider click is also a world pick and
     // clears the furniture selection before the inspector can edit it.
-    if viewport_hole.ready
-        && !viewport_hole.contains_cursor(window, cursor)
-        && !drag.active
-    {
+    if viewport_hole.ready && !viewport_hole.contains_cursor(window, cursor) && !drag.active {
         return;
     }
     let Ok((camera, cam_xf)) = cameras.single() else {
@@ -514,8 +511,8 @@ pub fn draw_selection_gizmos(
     }
 
     // Furniture selection owns the highlight — don't also draw room/surface outlines.
-    let furniture_selected = workspace.editor.selected_furniture.is_some()
-        || !workspace.editor.selection.is_empty();
+    let furniture_selected =
+        workspace.editor.selected_furniture.is_some() || !workspace.editor.selection.is_empty();
     if furniture_selected {
         return;
     }

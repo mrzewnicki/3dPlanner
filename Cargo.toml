@@ -13,6 +13,7 @@ members = [
     "crates/collision",
     "crates/ai",
     "crates/product",
+    "crates/image3d",
     "crates/storage",
     "crates/persistence",
 ]
@@ -29,16 +30,21 @@ rust-version = "1.97"
 # --- Verified Phase 1 stack (see docs/PLAN.md) ---
 # Bevy 0.20.x + bevy_egui 0.43.x are the official compatible pair
 # (https://github.com/vladbat00/bevy_egui Bevy support table).
-bevy = { version = "0.20.1", default-features = true }
+bevy = { version = "0.20.1", default-features = true, features = ["jpeg", "webp"] }
 bevy_egui = "0.43.1"
 
 # Backend
 axum = { version = "0.8.9", features = ["multipart"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
-tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "signal", "net"] }
+tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "signal", "net", "process", "io-util", "fs", "sync", "time"] }
 tower-http = { version = "0.6", features = ["cors", "trace"] }
 tower = "0.5"
 sqlx = { version = "0.9.1", features = ["runtime-tokio", "postgres", "uuid", "chrono", "json", "migrate"] }
+async-trait = "0.1"
+sha2 = "0.11"
+base64 = "0.22"
+gltf = "1.4"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 
 # Shared / domain
 serde = { version = "1.0", features = ["derive"] }
@@ -70,6 +76,7 @@ storage = { path = "crates/storage" }
 persistence = { path = "crates/persistence" }
 ai = { path = "crates/ai" }
 product = { path = "crates/product" }
+image3d = { path = "crates/image3d" }
 url = "2.5"
 
 [profile.dev]

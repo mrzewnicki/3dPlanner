@@ -234,10 +234,7 @@ impl CommandHistory {
                     ..
                 },
                 EditCommand::SetSurfaceFinish {
-                    room_id,
-                    kind,
-                    to,
-                    ..
+                    room_id, kind, to, ..
                 },
             ) if last_id == room_id && last_kind == kind => {
                 *last_to = to.clone();

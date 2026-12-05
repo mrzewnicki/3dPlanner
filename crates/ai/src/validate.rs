@@ -111,7 +111,10 @@ fn normalize_opening_for_room(
         o.sill_height = Some(0.0);
         o.height = clamp_dim(o.height, 0.4, (room_h - 0.05).max(0.4).min(2.4));
     } else {
-        let sill = o.sill_height.unwrap_or(0.9).clamp(0.1, (room_h - 0.5).max(0.1));
+        let sill = o
+            .sill_height
+            .unwrap_or(0.9)
+            .clamp(0.1, (room_h - 0.5).max(0.1));
         o.sill_height = Some(sill);
         o.height = clamp_dim(o.height, 0.4, (room_h - sill - 0.05).max(0.4).min(2.2));
     }
@@ -293,8 +296,14 @@ fn fix_room_openings_topology(rooms: &mut [ProposedRoom], raw_geom: &PlanGeometr
     if rooms.is_empty() {
         return;
     }
-    let apt_min_x = rooms.iter().map(|r| r.origin_x).fold(f32::INFINITY, f32::min);
-    let apt_min_z = rooms.iter().map(|r| r.origin_z).fold(f32::INFINITY, f32::min);
+    let apt_min_x = rooms
+        .iter()
+        .map(|r| r.origin_x)
+        .fold(f32::INFINITY, f32::min);
+    let apt_min_z = rooms
+        .iter()
+        .map(|r| r.origin_z)
+        .fold(f32::INFINITY, f32::min);
     let apt_max_x = rooms
         .iter()
         .map(|r| r.origin_x + r.width)
@@ -311,7 +320,13 @@ fn fix_room_openings_topology(rooms: &mut [ProposedRoom], raw_geom: &PlanGeometr
         let x0 = w.start[0].min(w.end[0]);
         let len = (w.end[0] - w.start[0]).abs();
         let z = 0.5 * (w.start[1] + w.end[1]);
-        if horiz && (x0 - apt_min_x).abs() < eps && len > 0.4 && len < 2.2 && z > apt_min_z + 0.5 && z < apt_max_z - 1.0 {
+        if horiz
+            && (x0 - apt_min_x).abs() < eps
+            && len > 0.4
+            && len < 2.2
+            && z > apt_min_z + 0.5
+            && z < apt_max_z - 1.0
+        {
             Some(z)
         } else {
             None
@@ -329,7 +344,9 @@ fn fix_room_openings_topology(rooms: &mut [ProposedRoom], raw_geom: &PlanGeometr
                 if room.origin_z + room.depth <= nib_z + 0.15 {
                     room.origin_z = nib_z;
                     room.depth = (apt_max_z - nib_z).max(1.5);
-                } else if (room.origin_z - apt_min_z).abs() < eps && (room.origin_z + room.depth - apt_max_z).abs() > 0.2 {
+                } else if (room.origin_z - apt_min_z).abs() < eps
+                    && (room.origin_z + room.depth - apt_max_z).abs() > 0.2
+                {
                     room.depth = apt_max_z - room.origin_z;
                 }
                 let rx0 = room.origin_x;
@@ -494,8 +511,14 @@ pub fn synthesize_geometry_from_rooms_and_nibs(
         };
     }
 
-    let apt_min_x = rooms.iter().map(|r| r.origin_x).fold(f32::INFINITY, f32::min);
-    let apt_min_z = rooms.iter().map(|r| r.origin_z).fold(f32::INFINITY, f32::min);
+    let apt_min_x = rooms
+        .iter()
+        .map(|r| r.origin_x)
+        .fold(f32::INFINITY, f32::min);
+    let apt_min_z = rooms
+        .iter()
+        .map(|r| r.origin_z)
+        .fold(f32::INFINITY, f32::min);
     let apt_max_x = rooms
         .iter()
         .map(|r| r.origin_x + r.width)
@@ -693,7 +716,8 @@ pub fn synthesize_geometry_from_rooms_and_nibs(
     // 3. Preserve genuine short freestanding partition nib walls inside the open zone
     //    (e.g. the 1.25m kitchen partition nib wall at Z = 2.29).
     for (ni, nib) in raw_nib_walls.iter().enumerate() {
-        let len = ((nib.end[0] - nib.start[0]).powi(2) + (nib.end[1] - nib.start[1]).powi(2)).sqrt();
+        let len =
+            ((nib.end[0] - nib.start[0]).powi(2) + (nib.end[1] - nib.start[1]).powi(2)).sqrt();
         if !(0.4..=2.0).contains(&len) {
             continue;
         }

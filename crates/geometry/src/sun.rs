@@ -90,12 +90,7 @@ pub fn sample_sun(time_of_day: f32, north_yaw_radians: f32) -> SunSample {
             180.0 + 80.0 * day_factor,
             [0.92, 0.94, 1.0],
         ),
-        SunPeriod::Dawn | SunPeriod::Dusk => (
-            1_400.0,
-            [1.0, 0.78, 0.62],
-            90.0,
-            [1.0, 0.88, 0.78],
-        ),
+        SunPeriod::Dawn | SunPeriod::Dusk => (1_400.0, [1.0, 0.78, 0.62], 90.0, [1.0, 0.88, 0.78]),
         SunPeriod::Night => (450.0, [0.55, 0.62, 0.95], 35.0, [0.55, 0.60, 0.85]),
     };
 
@@ -167,7 +162,10 @@ mod tests {
         assert!(sample.above_horizon);
         assert_eq!(sample.period, SunPeriod::Day);
         assert!(sample.direction.y > 0.4);
-        assert!(sample.direction.z < -0.4, "noon should be toward −Z (south)");
+        assert!(
+            sample.direction.z < -0.4,
+            "noon should be toward −Z (south)"
+        );
         assert!(sample.direction.x.abs() < 0.15);
     }
 

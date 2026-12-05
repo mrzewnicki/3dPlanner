@@ -10,6 +10,10 @@ pub struct Config {
     pub database_url: Option<String>,
     /// Local asset root (filesystem). S3 comes later.
     pub asset_root: PathBuf,
+    /// Workspace root for locating `runtime/`, `models/`, and `workers/image-to-3d/`.
+    pub workspace_root: PathBuf,
+    /// Scratch directory for temporary local 3D generation job files.
+    pub image3d_work_dir: PathBuf,
     /// Raw OPENAI_API_KEY presence (never logged).
     pub openai_key_present: bool,
     /// Optional override: `mock` | `disabled` | (default auto).
@@ -57,6 +61,14 @@ impl Config {
             .map(PathBuf::from)
             .unwrap_or_else(|_| PathBuf::from("assets/uploads"));
 
+        let workspace_root = env::var("PLANNER_WORKSPACE_ROOT")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
+
+        let image3d_work_dir = env::var("IMAGE3D_WORK_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| workspace_root.join(".cache").join("image3d-jobs"));
+
         let openai_key_present = env::var("OPENAI_API_KEY")
             .ok()
             .map(|s| !s.trim().is_empty())
@@ -71,6 +83,8 @@ impl Config {
             port,
             database_url,
             asset_root,
+            workspace_root,
+            image3d_work_dir,
             openai_key_present,
             ai_provider_env,
         })

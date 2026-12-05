@@ -2,6 +2,7 @@ use crate::config::Config;
 use crate::error::AppError;
 use crate::uploads::FloorPlanUploadStore;
 use ai::{AiProvider, JobStore, build_provider_from_env};
+use image3d::Image3dOrchestrator;
 use persistence::{PgProjectDocumentRepository, connect_optional, migrate};
 use std::sync::Arc;
 use storage::{
@@ -18,12 +19,12 @@ pub struct AppState {
 pub struct AppStateInner {
     pub config: Config,
     pub projects: Arc<dyn ProjectDocumentRepository>,
-    #[allow(dead_code)]
     pub assets: Arc<dyn AssetStore>,
     pub db_backend: DbBackend,
     pub ai: Arc<dyn AiProvider>,
     pub jobs: JobStore,
     pub floor_plans: FloorPlanUploadStore,
+    pub image3d: Image3dOrchestrator,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -87,6 +88,12 @@ impl AppState {
             "AI provider ready"
         );
 
+        let image3d = Image3dOrchestrator::from_workspace(
+            config.workspace_root.clone(),
+            Arc::clone(&assets),
+            config.image3d_work_dir.clone(),
+        );
+
         Ok(Self {
             inner: Arc::new(AppStateInner {
                 config,
@@ -96,6 +103,7 @@ impl AppState {
                 ai,
                 jobs: JobStore::new(),
                 floor_plans: FloorPlanUploadStore::new(),
+                image3d,
             }),
         })
     }
@@ -118,5 +126,13 @@ impl AppState {
 
     pub fn floor_plans(&self) -> FloorPlanUploadStore {
         self.inner.floor_plans.clone()
+    }
+
+    pub fn assets(&self) -> Arc<dyn AssetStore> {
+        Arc::clone(&self.inner.assets)
+    }
+
+    pub fn image3d(&self) -> Image3dOrchestrator {
+        self.inner.image3d.clone()
     }
 }

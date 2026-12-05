@@ -1,5 +1,6 @@
 use crate::ai_routes::ai_router;
 use crate::error::AppError;
+use crate::image3d_routes::image3d_router;
 use crate::state::{AppState, DbBackend};
 use axum::extract::{Path, State};
 use axum::routing::get;
@@ -21,6 +22,7 @@ pub fn router(state: AppState) -> Router {
             get(get_project).put(update_project).delete(delete_project),
         )
         .merge(ai_router())
+        .merge(image3d_router())
         .layer(TraceLayer::new_for_http())
         .layer(CorsLayer::permissive())
         .with_state(state)

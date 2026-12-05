@@ -1,6 +1,7 @@
 mod ai_routes;
 mod config;
 mod error;
+mod image3d_routes;
 mod routes;
 mod state;
 mod uploads;

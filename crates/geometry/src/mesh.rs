@@ -76,57 +76,57 @@ impl MeshData {
         self.indices.extend(other.indices.iter().map(|i| i + base));
     }
 
-    /// Axis-aligned box with min/max corners (Y-up). Outward-facing normals.
+    /// Axis-aligned box with min/max corners (Y-up). Outward-facing CCW normals.
     pub fn push_box(&mut self, min: Vec3, max: Vec3) {
         let (x0, y0, z0) = (min.x, min.y, min.z);
         let (x1, y1, z1) = (max.x, max.y, max.z);
 
-        // +Y top
+        // +Y top: (+Z) × (+X) = +Y
         self.push_quad(
             Vec3::new(x0, y1, z0),
-            Vec3::new(x1, y1, z0),
-            Vec3::new(x1, y1, z1),
             Vec3::new(x0, y1, z1),
+            Vec3::new(x1, y1, z1),
+            Vec3::new(x1, y1, z0),
             Vec3::Y,
         );
-        // -Y bottom
+        // -Y bottom: (+X) × (+Z) = -Y
         self.push_quad(
-            Vec3::new(x0, y0, z1),
-            Vec3::new(x1, y0, z1),
-            Vec3::new(x1, y0, z0),
             Vec3::new(x0, y0, z0),
+            Vec3::new(x1, y0, z0),
+            Vec3::new(x1, y0, z1),
+            Vec3::new(x0, y0, z1),
             -Vec3::Y,
         );
-        // +Z
+        // +Z front: (+X) × (+Y) = +Z
         self.push_quad(
             Vec3::new(x0, y0, z1),
-            Vec3::new(x0, y1, z1),
-            Vec3::new(x1, y1, z1),
             Vec3::new(x1, y0, z1),
+            Vec3::new(x1, y1, z1),
+            Vec3::new(x0, y1, z1),
             Vec3::Z,
         );
-        // -Z
+        // -Z back: (-X) × (+Y) = -Z
         self.push_quad(
             Vec3::new(x1, y0, z0),
-            Vec3::new(x1, y1, z0),
-            Vec3::new(x0, y1, z0),
             Vec3::new(x0, y0, z0),
+            Vec3::new(x0, y1, z0),
+            Vec3::new(x1, y1, z0),
             -Vec3::Z,
         );
-        // +X
+        // +X right: (-Z) × (+Y) = +X
         self.push_quad(
             Vec3::new(x1, y0, z1),
-            Vec3::new(x1, y1, z1),
-            Vec3::new(x1, y1, z0),
             Vec3::new(x1, y0, z0),
+            Vec3::new(x1, y1, z0),
+            Vec3::new(x1, y1, z1),
             Vec3::X,
         );
-        // -X
+        // -X left: (+Z) × (+Y) = -X
         self.push_quad(
             Vec3::new(x0, y0, z0),
-            Vec3::new(x0, y1, z0),
-            Vec3::new(x0, y1, z1),
             Vec3::new(x0, y0, z1),
+            Vec3::new(x0, y1, z1),
+            Vec3::new(x0, y1, z0),
             -Vec3::X,
         );
     }

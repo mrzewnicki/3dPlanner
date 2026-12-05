@@ -119,6 +119,36 @@ impl From<ai::AiError> for AppError {
     }
 }
 
+impl From<image3d::Image3dError> for AppError {
+    fn from(value: image3d::Image3dError) -> Self {
+        let code = value.code();
+        let message = value.to_string();
+        let status = match &value {
+            image3d::Image3dError::InvalidImage(_) | image3d::Image3dError::InvalidGlb(_) => {
+                StatusCode::BAD_REQUEST
+            }
+            image3d::Image3dError::JobNotFound(_) => StatusCode::NOT_FOUND,
+            image3d::Image3dError::GatedModelUnauthorized { .. } => StatusCode::FORBIDDEN,
+            image3d::Image3dError::RuntimeUnavailable(_)
+            | image3d::Image3dError::HardwareUnsupported(_)
+            | image3d::Image3dError::InsufficientVram { .. }
+            | image3d::Image3dError::ModelMissing { .. }
+            | image3d::Image3dError::ChecksumMismatch { .. } => StatusCode::SERVICE_UNAVAILABLE,
+            image3d::Image3dError::Timeout(_) => StatusCode::GATEWAY_TIMEOUT,
+            image3d::Image3dError::Cancelled(_) => StatusCode::CONFLICT,
+            image3d::Image3dError::WorkerProtocol(_) | image3d::Image3dError::WorkerCrashed(_) => {
+                StatusCode::BAD_GATEWAY
+            }
+            image3d::Image3dError::Storage(_) => StatusCode::INTERNAL_SERVER_ERROR,
+        };
+        Self {
+            status,
+            code,
+            message,
+        }
+    }
+}
+
 impl From<product::ProductError> for AppError {
     fn from(value: product::ProductError) -> Self {
         match value {

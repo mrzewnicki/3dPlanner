@@ -1,0 +1,28 @@
+# Pinned local AI Image-to-3D Python 3.11.9 dependencies (Windows x64)
+# Note: install torch/torchvision from https://download.pytorch.org/whl/cu124 on NVIDIA
+# or install torch-directml==0.2.5.dev240914 on AMD Radeon Windows systems.
+pip==24.2
+setuptools==69.5.1
+wheel==0.44.0
+ninja==1.11.1.1
+torch==2.4.1
+torchvision==0.19.1
+einops==0.7.0
+jaxtyping==0.2.31
+omegaconf==2.3.0
+transformers==4.42.3
+open_clip_torch==2.24.0
+trimesh==4.4.1
+numpy==1.26.4
+huggingface-hub==0.23.4
+onnxruntime==1.19.2
+pynanoinstantmeshes==0.0.3
+gpytoolbox==0.2.0
+safetensors==0.4.5
+pillow==10.4.0
+scipy==1.14.1
+scikit-image==0.26.0
+tqdm==4.66.5
+# Prebuilt local wheels from runtime/wheels/:
+# uv_unwrapper==0.0.1
+# texture_baker==0.0.1

@@ -237,9 +237,39 @@ Paste a shop URL in the left panel → **Import from URL** (`POST /api/furniture
 - `crates/persistence` — SQLx Postgres adapter + migrations
 - `crates/ai` — AiProvider trait, mock + OpenAI, jobs, validation
 - `crates/product` — SSRF-safe product URL fetch + JSON-LD/OG extraction
+- `crates/image3d` — Local offline AI Image-to-3D (`Stable Fast 3D` primary + `TripoSR` MIT fallback), GPU capability check, JSON-Lines Python worker supervisor, GLB validation/normalization (`Y=0` floor pivot, meter scaling, convex XZ footprint)
 - `crates/shared` — DTOs / health payload
-- `apps/web` — Bevy + bevy_egui editor
-- `apps/server` — Axum REST + tracing + config
+- `apps/web` — Bevy + bevy_egui editor (`MemoryAssetReader` `generated://` GLB loader for native + WASM)
+- `apps/server` — Axum REST + tracing + config (`/api/image3d/*` + `/api/assets/{*key}`)
+- `workers/image-to-3d` — Self-contained offline Python 3.11 inference worker (`CUDA` + Windows `DirectML`)
+
+## Local AI Image-to-3D Generation (Offline GPU)
+
+Generates textured 3D `.glb` furniture assets locally on NVIDIA (`CUDA`) and AMD Radeon (`DirectML`) GPUs with zero cloud inference dependency. Model & compatibility benchmarks: [`docs/image-to-3d/model-selection.md`](docs/image-to-3d/model-selection.md).
+
+### One-time runtime & weight setup (Windows PowerShell)
+
+```powershell
+# Bootstrap portable Python 3.11.9, native C++ UV/texture baker wheels, U2Net ONNX, and MIT TripoSR weights:
+.\scripts\prepare-ai-runtime.ps1 -InstallTripoSR
+
+# Optional: download gated primary Stable Fast 3D weights after accepting the Stability AI Community License on Hugging Face
+# (token is used once in RAM and never written to disk; you can also install via the in-app Model Setup panel):
+.\scripts\prepare-ai-runtime.ps1 -HfToken "hf_..."
+```
+
+### Local Image-to-3D REST endpoints
+
+| Method | Path | Notes |
+|--------|------|--------|
+| GET | `/api/image3d/status` | GPU/VRAM report, runtime check, and model readiness |
+| POST | `/api/image3d/models/install` | Authorized HF download (ephemeral RAM token) or offline folder import |
+| POST | `/api/image3d/generate` | Enqueue async 3D reconstruction from base64 photo or product URL |
+| POST | `/api/image3d/generate/upload` | Multipart photo upload variant |
+| GET | `/api/image3d/jobs/{id}` | Poll stage, progress, metadata, and normalized preview definition |
+| POST | `/api/image3d/jobs/{id}/cancel` | Cancel queued or running job |
+| POST | `/api/image3d/jobs/{id}/approve` | Normalize/rescale & persist into the Furniture Library |
+| GET | `/api/assets/{*key}` | Serve validated `.glb` / `.png` / `metadata.json` from `AssetStore` |
 
 MVP phases **1–8 are complete**. Post-MVP: auth SaaS, real S3, PDF floor plans, multi-user collab, production deploy — see [`docs/PLAN.md`](docs/PLAN.md).
 

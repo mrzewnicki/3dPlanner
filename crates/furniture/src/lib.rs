@@ -7,7 +7,7 @@ mod library;
 
 pub use definition::{
     ComplexityLevel, CompositeRecipe, FurnitureCategory, FurnitureDefId, FurnitureDefinition,
-    GeometrySpec, MaterialSpec, PrimitiveKind,
+    GeometrySpec, ImportedCollisionShape, MaterialSpec, PrimitiveKind,
 };
 pub use generator::{FurnitureGenerator, GenerateError};
 pub use instance::FurnitureInstance;

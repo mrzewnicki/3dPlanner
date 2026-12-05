@@ -61,7 +61,7 @@ impl FurnitureGenerator {
                 }
                 m
             }
-            GeometrySpec::ImportedModel { path } => {
+            GeometrySpec::ImportedModel { path, .. } => {
                 return Err(GenerateError::ImportedUnsupported(path.clone()));
             }
         };

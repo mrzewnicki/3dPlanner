@@ -61,10 +61,7 @@ pub struct TextureBytes {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CameraFocusTarget {
     Room(RoomId),
-    Surface {
-        room_id: RoomId,
-        kind: SurfaceKind,
-    },
+    Surface { room_id: RoomId, kind: SurfaceKind },
     Furniture(EntityId),
 }
 
@@ -595,7 +592,8 @@ impl Workspace {
     }
 
     pub fn focus_selected_surface(&mut self) {
-        if let (Some(room_id), Some(kind)) = (self.editor.selected_room, self.editor.selected_surface)
+        if let (Some(room_id), Some(kind)) =
+            (self.editor.selected_room, self.editor.selected_surface)
         {
             self.pending_camera_focus = Some(CameraFocusTarget::Surface { room_id, kind });
         }

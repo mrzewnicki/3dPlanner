@@ -13,7 +13,7 @@ pub use convert::{product_to_definition, product_to_definition_lenient};
 pub use error::ProductError;
 pub use fetch::{FetchConfig, FetchedPage, MAX_BODY_BYTES, fetch_product_html};
 pub use parse::{extract_from_html, parse_triple_measure};
-pub use ssrf::{parse_public_url, validate_url};
+pub use ssrf::{MAX_REDIRECTS, parse_public_url, resolve_and_validate_host, validate_url};
 pub use types::{ExtractionSource, ProductInfo};
 
 use furniture::FurnitureDefinition;
