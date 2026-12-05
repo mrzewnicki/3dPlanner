@@ -25,9 +25,21 @@ impl FurnitureGenerator {
     /// Build mesh stretched to the given bounding box (width X, height Y, depth Z).
     ///
     /// The resulting mesh sits on Y = 0 and fits inside `[-w/2,w/2] × [0,h] × [-d/2,d/2]`.
+    /// Composite pieces include a thin bounds frame so the mesh AABB matches `dimensions`.
     pub fn generate_sized(
         def: &FurnitureDefinition,
         dimensions: Vec3,
+    ) -> Result<MeshData, GenerateError> {
+        Self::generate_sized_with_frame(def, dimensions, true)
+    }
+
+    /// Same as [`Self::generate_sized`], but `bounds_frame` can omit the AABB edge cage.
+    ///
+    /// Blueprint view passes `false` so only the furniture body is drawn.
+    pub fn generate_sized_with_frame(
+        def: &FurnitureDefinition,
+        dimensions: Vec3,
+        bounds_frame: bool,
     ) -> Result<MeshData, GenerateError> {
         let (w, h, d) = (dimensions.x, dimensions.y, dimensions.z);
         if w <= 0.0 || h <= 0.0 || d <= 0.0 {
@@ -42,16 +54,24 @@ impl FurnitureGenerator {
                     m
                 }
             },
-            GeometrySpec::Composite { recipe } => build_recipe(*recipe, w, h, d, def.complexity),
+            GeometrySpec::Composite { recipe } => {
+                let mut m = build_recipe(*recipe, w, h, d, def.complexity);
+                if bounds_frame {
+                    ensure_bbox_frame(&mut m, w, h, d);
+                }
+                m
+            }
             GeometrySpec::ImportedModel { path } => {
                 return Err(GenerateError::ImportedUnsupported(path.clone()));
             }
         };
 
-        debug_assert!(
-            bbox_matches(&mesh, w, h, d, 0.05),
-            "generated furniture bbox must match dimensions"
-        );
+        if bounds_frame || matches!(def.geometry, GeometrySpec::Primitive { .. }) {
+            debug_assert!(
+                bbox_matches(&mesh, w, h, d, 0.05),
+                "generated furniture bbox must match dimensions"
+            );
+        }
         Ok(mesh)
     }
 }
@@ -136,7 +156,6 @@ fn sofa(w: f32, h: f32, d: f32, detail: bool, high: bool) -> MeshData {
     part(&mut m, w, h, d, 0.88, 0.0, 0.08, 0.95, 0.08, 0.15);
     part(&mut m, w, h, d, 0.05, 0.0, 0.85, 0.12, 0.08, 0.92);
     part(&mut m, w, h, d, 0.88, 0.0, 0.85, 0.95, 0.08, 0.92);
-    ensure_bbox_frame(&mut m, w, h, d);
     m
 }
 
@@ -152,7 +171,6 @@ fn armchair(w: f32, h: f32, d: f32, detail: bool, high: bool) -> MeshData {
     if high {
         part(&mut m, w, h, d, 0.18, 0.48, 0.78, 0.82, 0.92, 0.98);
     }
-    ensure_bbox_frame(&mut m, w, h, d);
     m
 }
 
@@ -173,7 +191,6 @@ fn bed(w: f32, h: f32, d: f32, detail: bool, high: bool) -> MeshData {
         // Footboard accent
         part(&mut m, w, h, d, 0.05, 0.15, 0.0, 0.95, 0.35, 0.06);
     }
-    ensure_bbox_frame(&mut m, w, h, d);
     m
 }
 
@@ -235,7 +252,6 @@ fn table(w: f32, h: f32, d: f32, detail: bool, high: bool) -> MeshData {
         0.88,
         0.95,
     );
-    ensure_bbox_frame(&mut m, w, h, d);
     m
 }
 
@@ -249,7 +265,6 @@ fn storage(w: f32, h: f32, d: f32, detail: bool) -> MeshData {
         // Handle
         part(&mut m, w, h, d, 0.42, 0.45, 0.0, 0.46, 0.55, 0.04);
     }
-    ensure_bbox_frame(&mut m, w, h, d);
     m
 }
 
@@ -269,7 +284,6 @@ fn bookshelf(w: f32, h: f32, d: f32, detail: bool) -> MeshData {
     } else {
         part(&mut m, w, h, d, 0.06, 0.48, 0.05, 0.94, 0.52, 0.9);
     }
-    ensure_bbox_frame(&mut m, w, h, d);
     m
 }
 
@@ -283,7 +297,6 @@ fn tv_stand(w: f32, h: f32, d: f32, detail: bool) -> MeshData {
     if detail {
         part(&mut m, w, h, d, 0.48, 0.25, 0.0, 0.52, 0.9, 0.05);
     }
-    ensure_bbox_frame(&mut m, w, h, d);
     m
 }
 
@@ -346,7 +359,6 @@ fn dining_chair(w: f32, h: f32, d: f32, detail: bool) -> MeshData {
     if detail {
         part(&mut m, w, h, d, 0.15, 0.7, 0.8, 0.85, 0.78, 0.9);
     }
-    ensure_bbox_frame(&mut m, w, h, d);
     m
 }
 
@@ -363,7 +375,6 @@ fn office_chair(w: f32, h: f32, d: f32, detail: bool) -> MeshData {
         part(&mut m, w, h, d, 0.05, 0.45, 0.2, 0.12, 0.65, 0.75);
         part(&mut m, w, h, d, 0.88, 0.45, 0.2, 0.95, 0.65, 0.75);
     }
-    ensure_bbox_frame(&mut m, w, h, d);
     m
 }
 

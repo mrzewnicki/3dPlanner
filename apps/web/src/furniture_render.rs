@@ -22,8 +22,21 @@ pub struct FurnitureVisual {
     pub def_id: String,
 }
 
-#[derive(Resource, Default)]
-pub(crate) struct RenderedFurnitureMeshEpoch(u64);
+#[derive(Resource)]
+pub(crate) struct RenderedFurnitureMeshEpoch {
+    epoch: u64,
+    /// Last blueprint flag used to build meshes (bounds frame is omitted in blueprint).
+    blueprint: bool,
+}
+
+impl Default for RenderedFurnitureMeshEpoch {
+    fn default() -> Self {
+        Self {
+            epoch: 0,
+            blueprint: false,
+        }
+    }
+}
 
 #[derive(Resource, Default)]
 pub(crate) struct RenderedFurnitureTransformEpoch(u64);
@@ -95,12 +108,13 @@ pub fn sync_furniture_meshes(
     mut mat_assets: ResMut<Assets<StandardMaterial>>,
     existing: Query<Entity, With<FurnitureVisual>>,
 ) {
-    if workspace.furniture_mesh_epoch == mesh_epoch.0 {
+    let blueprint = workflow.blueprint_active();
+    if workspace.furniture_mesh_epoch == mesh_epoch.epoch && blueprint == mesh_epoch.blueprint {
         return;
     }
-    mesh_epoch.0 = workspace.furniture_mesh_epoch;
+    mesh_epoch.epoch = workspace.furniture_mesh_epoch;
+    mesh_epoch.blueprint = blueprint;
     mat_epoch.0 = workspace.furniture_materials_epoch;
-    let blueprint = workflow.blueprint_active();
 
     for entity in &existing {
         commands.entity(entity).despawn();
@@ -121,7 +135,9 @@ pub fn sync_furniture_meshes(
             bevy::log::warn!("missing furniture def {}", instance.def_id);
             continue;
         };
-        let Ok(mesh_data) = FurnitureGenerator::generate_sized(def, instance.dimensions) else {
+        let Ok(mesh_data) =
+            FurnitureGenerator::generate_sized_with_frame(def, instance.dimensions, !blueprint)
+        else {
             bevy::log::warn!("failed to generate {}", instance.def_id);
             continue;
         };

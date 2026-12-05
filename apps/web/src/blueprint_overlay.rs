@@ -5,7 +5,6 @@ use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use bevy_egui::egui;
 use domain::LengthUnit;
-use furniture::FurnitureInstance;
 
 use crate::MainCamera;
 use crate::camera::OrbitCamera;
@@ -43,10 +42,6 @@ pub fn draw_blueprint_overlay(
     for room in &workspace.rooms {
         draw_room_wireframe(&mut gizmos, room, cam_dir);
         draw_room_dimensions(&mut gizmos, room);
-    }
-
-    for f in &workspace.furniture {
-        draw_furniture_wireframe(&mut gizmos, f);
     }
 }
 
@@ -317,34 +312,4 @@ fn draw_room_dimensions(gizmos: &mut Gizmos, room: &domain::Room) {
     let e = Vec3::new(ox + hw + 0.15, 0.0, oz + hd + 0.15);
     let f = Vec3::new(ox + hw + 0.15, room.height, oz + hd + 0.15);
     dimension_line(gizmos, e, f, LINE_CYAN);
-}
-
-fn draw_furniture_wireframe(gizmos: &mut Gizmos, f: &FurnitureInstance) {
-    let hw = f.dimensions.x * 0.5;
-    let hh = f.dimensions.y;
-    let hd = f.dimensions.z * 0.5;
-    let yaw = f.yaw;
-    let (sy, cy) = yaw.sin_cos();
-    let rotate = |lx: f32, ly: f32, lz: f32| {
-        let x = lx * cy + lz * sy;
-        let z = -lx * sy + lz * cy;
-        Vec3::new(f.position.x + x, f.position.y + ly, f.position.z + z)
-    };
-    let bot = [
-        rotate(-hw, 0.0, -hd),
-        rotate(hw, 0.0, -hd),
-        rotate(hw, 0.0, hd),
-        rotate(-hw, 0.0, hd),
-    ];
-    let top = [
-        rotate(-hw, hh, -hd),
-        rotate(hw, hh, -hd),
-        rotate(hw, hh, hd),
-        rotate(-hw, hh, hd),
-    ];
-    for i in 0..4 {
-        gizmos.line(bot[i], bot[(i + 1) % 4], LINE_CYAN);
-        gizmos.line(top[i], top[(i + 1) % 4], LINE_CYAN);
-        gizmos.line(bot[i], top[i], LINE_CYAN);
-    }
 }
