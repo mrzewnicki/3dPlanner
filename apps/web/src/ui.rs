@@ -1828,21 +1828,6 @@ fn furnish_left_lower(ui: &mut Ui, workspace: &mut Workspace) {
         ui.weak("Arrows move · Q/E rotate 90°");
         ui.weak("Ctrl+scroll rotate · Ctrl+D duplicate");
     }
-
-    if !workspace.collision_warnings.is_empty() {
-        ui.separator();
-        ui.heading("Warnings");
-        ui.weak("Soft checks — placement is not blocked.");
-        for w in &workspace.collision_warnings {
-            ui.colored_label(
-                egui::Color32::from_rgb(220, 150, 40),
-                format!("! {}", w.message()),
-            );
-        }
-    } else if workspace.editor.selected_furniture.is_some() {
-        ui.separator();
-        ui.weak("No collision warnings.");
-    }
 }
 
 fn furnish_right_upper(ui: &mut Ui, workspace: &mut Workspace) {
