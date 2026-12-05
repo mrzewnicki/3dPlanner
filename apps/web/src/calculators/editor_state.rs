@@ -5,38 +5,25 @@ use calculators::{
     CutoutKind, SurfaceMetrics, SurfaceOpening, SurfacePolygon2D, SurfacePreset,
     TileCalculationResult, TileConfig, calculate_tile_layout,
 };
-use domain::{OpeningKind, Room, SurfaceKind};
+use domain::{OpeningKind, Room, RoomId, SurfaceKind};
 use glam::Vec2;
 
 use crate::calculators::canvas_2d::CanvasViewport2D;
 
-/// Active sub-calculator inside the Calculators stage.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum CalculatorSubMode {
+/// Whether the surface being calculated is standalone/manual or linked to a room surface in the project.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum SurfaceSourceMode {
+    /// Freehand/parametric surface entered manually outside any project room.
     #[default]
-    SurfaceArea,
-    TileCalculator,
-}
-
-impl CalculatorSubMode {
-    pub const ALL: [CalculatorSubMode; 2] = [
-        CalculatorSubMode::SurfaceArea,
-        CalculatorSubMode::TileCalculator,
-    ];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::SurfaceArea => "1. Kalkulator Powierzchni (m²)",
-            Self::TileCalculator => "2. Kalkulator Płytek",
-        }
-    }
-
-    pub fn short_label(self) -> &'static str {
-        match self {
-            Self::SurfaceArea => "Powierzchnia (m²)",
-            Self::TileCalculator => "Układ Płytek",
-        }
-    }
+    ManualStandalone,
+    /// Loaded from a specific room and wall/floor/ceiling in the active project.
+    ProjectSurface {
+        room_id: RoomId,
+        room_name: String,
+        surface: SurfaceKind,
+        /// True if the user modified dimensions, shape, or openings after loading from the room.
+        modified_locally: bool,
+    },
 }
 
 /// Interactive tool for editing the 2D surface on the canvas.
@@ -87,6 +74,7 @@ impl SurfaceEditTool {
 /// State for editing a 2D surface shape, vertices, and cutout openings.
 #[derive(Debug, Clone)]
 pub struct SurfaceEditorState {
+    pub source_mode: SurfaceSourceMode,
     pub preset: SurfacePreset,
     pub openings: Vec<SurfaceOpening>,
     pub selected_vertex: Option<usize>,
@@ -97,6 +85,8 @@ pub struct SurfaceEditorState {
     pub surface_name: String,
     pub polygon: SurfacePolygon2D,
     pub metrics: SurfaceMetrics,
+    /// Selected room when importing dimensions from the project.
+    pub import_room_id: Option<RoomId>,
     /// Selected surface kind when importing dimensions from the current room in Workspace.
     pub import_surface_kind: SurfaceKind,
     /// Temporary drag start world coordinate when drawing a rectangular cutout on canvas.
@@ -116,6 +106,7 @@ impl Default for SurfaceEditorState {
         let polygon = SurfacePolygon2D::from_preset_and_openings(&preset, &openings);
         let metrics = polygon.compute_metrics();
         Self {
+            source_mode: SurfaceSourceMode::ManualStandalone,
             preset,
             openings,
             selected_vertex: None,
@@ -123,9 +114,10 @@ impl Default for SurfaceEditorState {
             active_tool: SurfaceEditTool::SelectMoveVertex,
             snap_grid_m: 0.05,
             snap_enabled: true,
-            surface_name: "Ściana / Podłoga (4.00 × 2.70 m)".to_string(),
+            surface_name: "Własna powierzchnia (poza projektem)".to_string(),
             polygon,
             metrics,
+            import_room_id: None,
             import_surface_kind: SurfaceKind::Wall(domain::WallSide::North),
             cutout_drag_start: None,
             opening_drag_grab_offset: None,
@@ -167,8 +159,26 @@ impl SurfaceEditorState {
         if !matches!(self.preset, SurfacePreset::CustomPolygon { .. }) {
             let vertices = self.preset.to_vertices();
             self.preset = SurfacePreset::CustomPolygon { vertices };
+            self.mark_modified_if_from_project();
             self.recalculate();
         }
+    }
+
+    /// Mark that the user has locally modified a surface that was originally imported from a project room.
+    pub fn mark_modified_if_from_project(&mut self) {
+        if let SurfaceSourceMode::ProjectSurface {
+            ref mut modified_locally,
+            ..
+        } = self.source_mode
+        {
+            *modified_locally = true;
+        }
+    }
+
+    /// Switch back to standalone manual surface mode (detached from any project room).
+    pub fn switch_to_manual_standalone(&mut self) {
+        self.source_mode = SurfaceSourceMode::ManualStandalone;
+        self.surface_name = "Własna powierzchnia (poza projektem)".to_string();
     }
 
     /// Add a new opening / cutout with sensible default dimensions.
@@ -241,6 +251,7 @@ impl SurfaceEditorState {
             custom_polygon: None,
         });
         self.selected_opening = Some(self.openings.len() - 1);
+        self.mark_modified_if_from_project();
         self.recalculate();
     }
 
@@ -263,6 +274,7 @@ impl SurfaceEditorState {
             custom_polygon: None,
         });
         self.selected_opening = Some(self.openings.len() - 1);
+        self.mark_modified_if_from_project();
         self.recalculate();
     }
 
@@ -277,6 +289,7 @@ impl SurfaceEditorState {
             {
                 self.selected_opening = Some(sel - 1);
             }
+            self.mark_modified_if_from_project();
             self.recalculate();
         }
     }
@@ -286,6 +299,14 @@ impl SurfaceEditorState {
         self.openings.clear();
         self.selected_vertex = None;
         self.selected_opening = None;
+        self.import_room_id = Some(room.id);
+        self.import_surface_kind = surface;
+        self.source_mode = SurfaceSourceMode::ProjectSurface {
+            room_id: room.id,
+            room_name: room.name.clone(),
+            surface,
+            modified_locally: false,
+        };
 
         match surface {
             SurfaceKind::Floor => {
@@ -465,7 +486,6 @@ fn score_layout(res: &TileCalculationResult) -> (usize, usize, usize, i32) {
 /// Top-level Bevy resource holding state for the Calculators tab.
 #[derive(Resource, Default)]
 pub struct CalculatorUiState {
-    pub mode: CalculatorSubMode,
     pub surface_editor: SurfaceEditorState,
     pub tile_editor: TileEditorState,
     pub canvas_view: CanvasViewport2D,

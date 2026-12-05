@@ -242,7 +242,17 @@ pub fn draw_shell(
         .default_size(280.0)
         .resizable(true)
         .show(ui, |ui| {
-            split_column_panel(ui, "left_split", 0.55, |ui, slot| {
+            let split_id = if workflow.stage == WorkflowStage::Calculators {
+                "left_split_calculators"
+            } else {
+                "left_split"
+            };
+            let default_frac = if workflow.stage == WorkflowStage::Calculators {
+                0.38
+            } else {
+                0.55
+            };
+            split_column_panel(ui, split_id, default_frac, |ui, slot| {
                 match (workflow.stage, slot) {
                     (WorkflowStage::Project, ColumnSlot::Upper) => {
                         project_left_upper(ui, &mut workspace, &mut persist, &mut ai, focus);

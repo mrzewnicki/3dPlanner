@@ -49,14 +49,14 @@ impl CanvasViewport2D {
     pub fn fit_to_bounds(&mut self, bounds: geometry::Aabb2, rect: Rect) {
         let w = bounds.width().max(0.25);
         let h = bounds.depth().max(0.25);
-        let avail_w = (rect.width() - 140.0).max(80.0);
-        let avail_h = (rect.height() - 170.0).max(80.0);
+        let avail_w = (rect.width() - 120.0).max(80.0);
+        let avail_h = (rect.height() - 130.0).max(80.0);
         self.zoom_px_per_m = (avail_w / w).min(avail_h / h).clamp(20.0, 600.0);
 
         let mid = (bounds.min + bounds.max) * 0.5;
         self.pan_offset = EguiVec2::new(
             -mid.x * self.zoom_px_per_m,
-            mid.y * self.zoom_px_per_m + 18.0,
+            mid.y * self.zoom_px_per_m + 10.0,
         );
         self.needs_auto_fit = false;
     }
@@ -126,7 +126,11 @@ pub fn draw_surface_and_tile_canvas(
 
     // 7. Aesthetic high cut-density warning zones (yellow overlay + badges)
     let mut hovered_warning_info: Option<(String, String)> = None;
-    if show_tile_layer && tile_editor.highlight_density_yellow && !tile_editor.result.warnings.is_empty() {
+    if show_tile_layer
+        && tile_editor.show_tiles_overlay
+        && tile_editor.highlight_density_yellow
+        && !tile_editor.result.warnings.is_empty()
+    {
         hovered_warning_info = draw_aesthetic_warnings_layer(
             &painter,
             rect,
@@ -148,7 +152,7 @@ pub fn draw_surface_and_tile_canvas(
     }
 
     // 9. Interactive vertex / edge / cutout editing on canvas
-    let toolbar_exclusion_height = 68.0;
+    let toolbar_exclusion_height = 42.0;
     let pointer_in_toolbar = pointer_pos
         .is_some_and(|p| p.y <= rect.min.y + toolbar_exclusion_height);
     if !pointer_in_toolbar {
@@ -163,12 +167,14 @@ pub fn draw_surface_and_tile_canvas(
             tile_editor.mark_dirty();
         }
     } else {
-        // Still draw vertex handles even when hovering the top toolbar
         draw_vertex_handles(&painter, rect, viewport, surface_editor, None);
     }
 
-    // 10. Scale ruler at bottom-left
+    // 10. Scale ruler at bottom-left & compact legend at bottom-right
     draw_scale_bar(&painter, rect, viewport);
+    if show_tile_layer && tile_editor.show_tiles_overlay {
+        draw_bottom_right_legend(&painter, rect);
+    }
 
     // 11. Hover tooltips for tiles or aesthetic warning badges
     if let Some((msg, suggestion)) = hovered_warning_info {
@@ -193,14 +199,13 @@ pub fn draw_surface_and_tile_canvas(
         });
     }
 
-    // 12. Top overlay toolbar + color legend inside canvas
+    // 12. Compact 1-row top overlay toolbar inside canvas
     draw_canvas_top_overlay(
         ui,
         rect,
         surface_editor,
         tile_editor,
         viewport,
-        show_tile_layer,
         &mut geometry_modified,
     );
 
@@ -222,7 +227,6 @@ fn handle_canvas_navigation(
     active_tool: SurfaceEditTool,
     viewport: &mut CanvasViewport2D,
 ) {
-    // Zoom around cursor with scroll wheel
     if response.hovered() {
         let scroll_y = ui.input(|i| i.smooth_scroll_delta.y);
         if scroll_y.abs() > 0.01 {
@@ -235,7 +239,6 @@ fn handle_canvas_navigation(
         }
     }
 
-    // Pan with MMB, RMB, Space+LMB, or PanView tool
     let space_down = ui.input(|i| i.key_down(egui::Key::Space));
     let pan_drag = response.dragged_by(egui::PointerButton::Middle)
         || response.dragged_by(egui::PointerButton::Secondary)
@@ -437,7 +440,6 @@ fn draw_tiles_layer(
             draw_filled_polygon_world(painter, rect, viewport, frag, fill_color);
             draw_closed_stroke_world(painter, rect, viewport, frag, border_stroke);
 
-            // Check hover
             if hovered_info.is_none()
                 && let Some(pw) = pointer_world
                 && point_in_poly(pw, frag)
@@ -446,7 +448,7 @@ fn draw_tiles_layer(
                     PlacedTileKind::FullUncut => "Pełna płytka (bez cięcia)".to_string(),
                     PlacedTileKind::CutPrimary => "Docinka z nowej płytki".to_string(),
                     PlacedTileKind::CutReusedFromOffcut { source_tile_index } => {
-                        format!("Docinka z odzysku (z odpadu płytki #{source_tile_index})")
+                        format!("Docinka z odzysku (z odpadu płytki #{})", source_tile_index + 1)
                     }
                 };
                 let sliver_note = if tile.is_sliver {
@@ -466,7 +468,6 @@ fn draw_tiles_layer(
             }
         }
 
-        // Draw offcut reuse indicator label on `CutReusedFromOffcut` tiles when zoomed in enough
         if let PlacedTileKind::CutReusedFromOffcut { source_tile_index } = tile.kind
             && viewport.zoom_px_per_m >= 50.0
             && let Some(first_frag) = fragments.first()
@@ -503,7 +504,6 @@ fn draw_openings_layer(
         }
         let is_selected = surface_editor.selected_opening == Some(idx);
 
-        // Dark cutout interior
         draw_filled_polygon_world(
             painter,
             rect,
@@ -512,7 +512,6 @@ fn draw_openings_layer(
             Color32::from_rgba_unmultiplied(18, 20, 26, 235),
         );
 
-        // Diagonal hatching inside opening bounding box in screen space
         let mut min_s = Pos2::new(f32::INFINITY, f32::INFINITY);
         let mut max_s = Pos2::new(f32::NEG_INFINITY, f32::NEG_INFINITY);
         for &pt in &poly {
@@ -547,7 +546,6 @@ fn draw_openings_layer(
             }
         }
 
-        // Opening border
         let border_stroke = if is_selected {
             Stroke::new(2.2, Color32::from_rgb(255, 185, 60))
         } else {
@@ -555,7 +553,6 @@ fn draw_openings_layer(
         };
         draw_closed_stroke_world(painter, rect, viewport, &poly, border_stroke);
 
-        // Opening label + dimensions
         let center_world = polygon_centroid(&poly);
         let center_screen = viewport.world_to_screen(center_world, rect);
         if rect.contains(center_screen) {
@@ -637,7 +634,6 @@ fn draw_aesthetic_warnings_layer(
             painter.circle(center_s, radius_px, active_fill, border_stroke);
         }
 
-        // Small compact marker icon (!) instead of an intrusive text banner covering the canvas
         let badge_world = if warning.highlight_polygon.len() >= 3 {
             polygon_centroid(&warning.highlight_polygon)
         } else {
@@ -699,7 +695,6 @@ fn draw_surface_boundary_and_dimensions(
             continue;
         }
 
-        // Compute outward normal in screen space
         let dir_world = (edge.end - edge.start).normalize_or_zero();
         let outward_world = if ccw {
             Vec2::new(dir_world.y, -dir_world.x)
@@ -748,7 +743,6 @@ fn handle_interactive_surface_editing(
     let pointer_pos = response.hover_pos().or_else(|| response.interact_pointer_pos());
     let hit_radius_px = 11.0_f32;
 
-    // Find hovered vertex
     let hovered_vertex = pointer_pos.and_then(|pp| {
         surface_editor
             .polygon
@@ -837,6 +831,7 @@ fn handle_interactive_surface_editing(
                         && (op.offset - new_offset).length_squared() > 1e-7
                     {
                         op.offset = new_offset;
+                        surface_editor.mark_modified_if_from_project();
                         surface_editor.recalculate();
                         modified = true;
                     }
@@ -992,19 +987,60 @@ fn draw_scale_bar(painter: &Painter, rect: Rect, viewport: &CanvasViewport2D) {
     );
 }
 
-#[allow(clippy::too_many_arguments)]
+fn draw_bottom_right_legend(painter: &Painter, rect: Rect) {
+    let items: &[(Color32, &str)] = &[
+        (Color32::from_rgb(55, 195, 105), "Pełna"),
+        (Color32::from_rgb(95, 145, 195), "Docinka"),
+        (Color32::from_rgb(55, 180, 190), "Z odzysku"),
+        (Color32::from_rgb(245, 200, 40), "Strefa docinek"),
+    ];
+
+    let font = FontId::proportional(11.0);
+    let mut total_w = 12.0_f32;
+    for (_, text) in items {
+        let g = painter.layout_no_wrap((*text).to_string(), font.clone(), Color32::WHITE);
+        total_w += 14.0 + g.size().x + 12.0;
+    }
+
+    let box_h = 24.0_f32;
+    let box_rect = Rect::from_min_size(
+        Pos2::new((rect.max.x - total_w - 12.0).max(rect.min.x + 140.0), rect.max.y - box_h - 10.0),
+        EguiVec2::new(total_w, box_h),
+    );
+    painter.rect_filled(
+        box_rect,
+        CornerRadius::same(4),
+        Color32::from_rgba_unmultiplied(15, 18, 24, 210),
+    );
+
+    let mut x = box_rect.min.x + 8.0;
+    let cy = box_rect.center().y;
+    for (color, text) in items {
+        let swatch = Rect::from_center_size(Pos2::new(x + 5.0, cy), EguiVec2::new(10.0, 10.0));
+        painter.rect_filled(swatch, CornerRadius::same(2), *color);
+        x += 14.0;
+        let galley = painter.layout_no_wrap(
+            (*text).to_string(),
+            font.clone(),
+            Color32::from_rgb(195, 205, 220),
+        );
+        let gw = galley.size().x;
+        painter.galley(Pos2::new(x, cy - galley.size().y * 0.5), galley, Color32::WHITE);
+        x += gw + 12.0;
+    }
+}
+
 fn draw_canvas_top_overlay(
     ui: &mut Ui,
     rect: Rect,
     surface_editor: &mut SurfaceEditorState,
     tile_editor: &mut TileEditorState,
     viewport: &mut CanvasViewport2D,
-    show_tile_layer: bool,
     geometry_modified: &mut bool,
 ) {
     let overlay_rect = Rect::from_min_size(
         rect.min + EguiVec2::new(10.0, 8.0),
-        EguiVec2::new((rect.width() - 20.0).max(160.0), 62.0),
+        EguiVec2::new((rect.width() - 20.0).max(160.0), 34.0),
     );
 
     let mut child_ui = ui.new_child(
@@ -1014,42 +1050,12 @@ fn draw_canvas_top_overlay(
     );
 
     egui::Frame::new()
-        .fill(Color32::from_rgba_unmultiplied(24, 28, 36, 230))
+        .fill(Color32::from_rgba_unmultiplied(24, 28, 36, 225))
         .stroke(Stroke::new(1.0, Color32::from_rgb(58, 66, 82)))
         .corner_radius(CornerRadius::same(6))
-        .inner_margin(egui::Margin::symmetric(8, 5))
+        .inner_margin(egui::Margin::symmetric(8, 4))
         .show(&mut child_ui, |ui| {
-            // Row 1: Viewport & Tool controls
-            ui.horizontal_wrapped(|ui| {
-                if ui
-                    .button("Dopasuj widok")
-                    .on_hover_text("Wyśrodkuj i dopasuj powiększenie do powierzchni")
-                    .clicked()
-                {
-                    viewport.fit_to_bounds(surface_editor.metrics.bounds, rect);
-                }
-                if ui.button("−").on_hover_text("Oddal").clicked() {
-                    viewport.zoom_px_per_m = (viewport.zoom_px_per_m / 1.25).clamp(15.0, 800.0);
-                }
-                ui.label(format!("{:.0} px/m", viewport.zoom_px_per_m));
-                if ui.button("+").on_hover_text("Przybliż").clicked() {
-                    viewport.zoom_px_per_m = (viewport.zoom_px_per_m * 1.25).clamp(15.0, 800.0);
-                }
-
-                ui.separator();
-
-                ui.checkbox(&mut surface_editor.snap_enabled, "Snap");
-                egui::ComboBox::from_id_salt("canvas_snap_step")
-                    .width(68.0)
-                    .selected_text(format!("{:.0} cm", surface_editor.snap_grid_m * 100.0))
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut surface_editor.snap_grid_m, 0.01, "1 cm");
-                        ui.selectable_value(&mut surface_editor.snap_grid_m, 0.05, "5 cm");
-                        ui.selectable_value(&mut surface_editor.snap_grid_m, 0.10, "10 cm");
-                    });
-
-                ui.separator();
-
+            ui.horizontal(|ui| {
                 for tool in SurfaceEditTool::ALL {
                     let resp = ui.selectable_label(
                         surface_editor.active_tool == tool,
@@ -1062,56 +1068,47 @@ fn draw_canvas_top_overlay(
 
                 if !matches!(surface_editor.preset, SurfacePreset::CustomPolygon { .. })
                     && ui
-                        .button("Edytuj jako wielokąt")
-                        .on_hover_text("Przekształć kształt w swobodny wielokąt z przesuwanymi narożnikami")
+                        .small_button("Edytuj narożniki")
+                        .on_hover_text("Przekształć kształt w wielokąt ze swobodnymi narożnikami")
                         .clicked()
                 {
                     surface_editor.convert_to_custom_polygon();
                     *geometry_modified = true;
                     tile_editor.mark_dirty();
                 }
-            });
 
-            // Row 2: Color Legend & Display toggles
-            ui.horizontal_wrapped(|ui| {
-                ui.checkbox(&mut tile_editor.show_dimensions, "Wymiary");
-                ui.checkbox(&mut tile_editor.show_grid, "Siatka");
+                ui.separator();
 
-                if show_tile_layer {
-                    ui.separator();
-                    legend_swatch(
-                        ui,
-                        Color32::from_rgb(55, 195, 105),
-                        "Pełna płytka bez cięcia",
-                    );
-                    legend_swatch(
-                        ui,
-                        Color32::from_rgb(95, 145, 195),
-                        "Docinka z nowej płytki",
-                    );
-                    legend_swatch(
-                        ui,
-                        Color32::from_rgb(55, 180, 190),
-                        "Docinka z odzysku",
-                    );
-                    legend_swatch(
-                        ui,
-                        Color32::from_rgb(245, 200, 40),
-                        "Strefa dużego zagęszczenia docinek",
-                    );
+                ui.checkbox(&mut surface_editor.snap_enabled, "Snap");
+                if surface_editor.snap_enabled {
+                    egui::ComboBox::from_id_salt("canvas_snap_step")
+                        .width(62.0)
+                        .selected_text(format!("{:.0} cm", surface_editor.snap_grid_m * 100.0))
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut surface_editor.snap_grid_m, 0.01, "1 cm");
+                            ui.selectable_value(&mut surface_editor.snap_grid_m, 0.05, "5 cm");
+                            ui.selectable_value(&mut surface_editor.snap_grid_m, 0.10, "10 cm");
+                        });
                 }
+
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui
+                        .button("Dopasuj")
+                        .on_hover_text("Wyśrodkuj i dopasuj powiększenie do powierzchni")
+                        .clicked()
+                    {
+                        viewport.fit_to_bounds(surface_editor.metrics.bounds, rect);
+                    }
+                    if ui.small_button("+").on_hover_text("Przybliż").clicked() {
+                        viewport.zoom_px_per_m = (viewport.zoom_px_per_m * 1.25).clamp(15.0, 800.0);
+                    }
+                    ui.weak(format!("{:.0} px/m", viewport.zoom_px_per_m));
+                    if ui.small_button("−").on_hover_text("Oddal").clicked() {
+                        viewport.zoom_px_per_m = (viewport.zoom_px_per_m / 1.25).clamp(15.0, 800.0);
+                    }
+                });
             });
         });
-}
-
-fn legend_swatch(ui: &mut Ui, color: Color32, text: &str) {
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 4.0;
-        let (swatch_rect, _) = ui.allocate_exact_size(EguiVec2::new(11.0, 11.0), Sense::hover());
-        ui.painter()
-            .rect_filled(swatch_rect, CornerRadius::same(2), color);
-        ui.weak(text);
-    });
 }
 
 // --- 2D Geometry & Triangulation Helpers for accurate concave/convex rendering ---
@@ -1271,7 +1268,6 @@ fn triangulate_polygon_2d(pts: &[Vec2]) -> Vec<[usize; 3]> {
         }
 
         if !ear_found {
-            // Fallback fan if polygon has collinear or self-touching vertices
             for i in 1..(indices.len() - 1) {
                 tris.push([indices[0], indices[i], indices[i + 1]]);
             }
