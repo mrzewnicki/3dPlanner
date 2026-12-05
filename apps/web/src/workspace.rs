@@ -787,6 +787,7 @@ impl Workspace {
         } else {
             self.catalog.push(def);
         }
+        self.dirty = true;
     }
 
     pub fn place_catalog_definition(&mut self, def: FurnitureDefinition) -> Option<EntityId> {
@@ -1025,11 +1026,15 @@ impl Workspace {
     }
 
     pub fn set_view_mode(&mut self, mode: ViewMode) {
-        self.editor.view_mode = mode;
+        if self.editor.view_mode != mode {
+            self.editor.view_mode = mode;
+            self.dirty = true;
+        }
     }
 
     pub fn toggle_view_mode(&mut self) {
         self.editor.view_mode = self.editor.view_mode.toggle();
+        self.dirty = true;
     }
 }
 

@@ -32,6 +32,7 @@ pkg/
 
 # Local project saves / uploads / generated 3D assets
 /projects/*.json
+/projects/.last_open_path
 /assets/uploads/
 /assets/furniture-assets/
 

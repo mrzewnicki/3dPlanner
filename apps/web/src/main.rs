@@ -162,9 +162,9 @@ fn main() {
                 draw_selection_gizmos,
                 draw_furnish_measurement_guides,
                 tick_print_export,
-                autosave_system,
                 ai_poll_system,
                 poll_image3d_system,
+                autosave_system,
             )
                 .chain(),
         )

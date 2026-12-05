@@ -26,8 +26,8 @@ use crate::print_export::{
     PrintExportState, export_left_lower, export_left_upper, export_right_lower, export_right_upper,
 };
 use crate::project_io::{
-    PersistState, delete_local_project, list_local_projects, load_local, pick_open_path,
-    pick_save_path, save_local,
+    PersistState, autosave_if_needed, delete_local_project, list_local_projects, load_local,
+    pick_open_path, save_local,
 };
 use crate::surface_materials::TEXTURE_PRESETS;
 use crate::workflow::{WorkflowStage, WorkflowState};
@@ -75,32 +75,32 @@ pub fn draw_shell(
     // rect; egui then treats that hole as the 3D viewport and the panels as UI,
     // so inspector clicks are not also world picks that clear the selection.
     let ctx = ui.ctx().clone();
+    let prev_snap = workspace.editor.snap.clone();
+    let prev_cutaway = workspace.editor.wall_cutaway;
+    let prev_selected_room = workspace.editor.selected_room;
 
     egui::Panel::top("menubar").show(ui, |ui| {
         ui.horizontal(|ui| {
             ui.heading("Space Designer");
             ui.separator();
             ui.label(&workspace.project.name);
-            if workspace.dirty {
-                ui.colored_label(egui::Color32::from_rgb(220, 160, 40), "• unsaved");
-            }
             ui.separator();
 
             if ui
                 .button("Save")
-                .on_hover_text("Save project JSON (local file / browser storage)")
+                .on_hover_text("Save current project (local file / browser storage)")
                 .clicked()
             {
-                let path = pick_save_path(&workspace);
-                save_local(&mut workspace, &mut persist, focus, path);
+                save_local(&mut workspace, &mut persist, focus, None);
             }
             if ui
                 .button("Load")
                 .on_hover_text("Load project JSON")
                 .clicked()
             {
-                let path = pick_open_path();
-                load_local(&mut workspace, &mut persist, path);
+                if let Some(path) = pick_open_path() {
+                    load_local(&mut workspace, &mut persist, Some(path));
+                }
             }
 
             ui.separator();
@@ -505,6 +505,16 @@ pub fn draw_shell(
         });
     });
 
+    if workspace.editor.snap != prev_snap
+        || workspace.editor.wall_cutaway != prev_cutaway
+        || workspace.editor.selected_room != prev_selected_room
+    {
+        workspace.dirty = true;
+    }
+    if workspace.dirty && !ctx.egui_is_using_pointer() {
+        autosave_if_needed(&mut workspace, &mut persist, focus);
+    }
+
     let hole = ui.available_rect_before_wrap();
     viewport_hole.min_x = hole.min.x;
     viewport_hole.min_y = hole.min.y;
@@ -616,8 +626,9 @@ fn project_left_upper(
                 .on_hover_text("Open a project JSON from disk / picker")
                 .clicked()
             {
-                let path = pick_open_path();
-                load_local(workspace, persist, path);
+                if let Some(path) = pick_open_path() {
+                    load_local(workspace, persist, Some(path));
+                }
             }
         });
     });

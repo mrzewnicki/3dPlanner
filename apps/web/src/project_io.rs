@@ -20,9 +20,12 @@ use web_sys::{Request, RequestInit, RequestMode, Response};
 
 pub const LOCAL_PROJECTS_DIR: &str = "projects";
 pub const AUTOSAVE_FILENAME: &str = "autosave.json";
-pub const AUTOSAVE_INTERVAL_SECS: u64 = 30;
+pub const AUTOSAVE_INTERVAL_MILLIS: u64 = 500;
+#[cfg(not(target_arch = "wasm32"))]
+const LAST_OPEN_PATH_FILE: &str = ".last_open_path";
 
 #[cfg(target_arch = "wasm32")]
+#[allow(dead_code)]
 enum BrowserServerEvent {
     SaveOk { status: String, local_path: PathBuf },
     SaveErr(String),
@@ -36,6 +39,7 @@ thread_local! {
 }
 
 #[cfg(target_arch = "wasm32")]
+#[allow(dead_code)]
 fn push_browser_server_event(event: BrowserServerEvent) {
     BROWSER_SERVER_EVENTS.with(|events| events.borrow_mut().push(event));
 }
@@ -46,6 +50,7 @@ fn take_browser_server_events() -> Vec<BrowserServerEvent> {
 }
 
 #[cfg(target_arch = "wasm32")]
+#[allow(dead_code)]
 fn js_err(value: JsValue) -> String {
     value
         .as_string()
@@ -53,6 +58,7 @@ fn js_err(value: JsValue) -> String {
 }
 
 #[cfg(target_arch = "wasm32")]
+#[allow(dead_code)]
 async fn fetch_text(
     method: &str,
     url: &str,
@@ -91,6 +97,7 @@ async fn fetch_text(
 }
 
 #[cfg(target_arch = "wasm32")]
+#[allow(dead_code)]
 async fn save_project_to_server(
     server_url: String,
     project_id: String,
@@ -144,7 +151,7 @@ impl Default for PersistState {
             last_local_path: None,
             server_url,
             autosave_timer: Timer::new(
-                Duration::from_secs(AUTOSAVE_INTERVAL_SECS),
+                Duration::from_millis(AUTOSAVE_INTERVAL_MILLIS),
                 TimerMode::Repeating,
             ),
             last_error: None,
@@ -159,6 +166,68 @@ fn projects_dir() -> PathBuf {
 
 fn autosave_path() -> PathBuf {
     projects_dir().join(AUTOSAVE_FILENAME)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn last_open_marker_path() -> PathBuf {
+    projects_dir().join(LAST_OPEN_PATH_FILE)
+}
+
+fn remember_last_open_path(path: &Path) {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = ensure_projects_dir();
+        let _ = std::fs::write(last_open_marker_path(), path.to_string_lossy().as_bytes());
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        if let Ok(storage) = wasm_storage() {
+            let _ = storage.set_item(
+                "interior-designer-meta:last_open_path",
+                &path.to_string_lossy(),
+            );
+        }
+    }
+}
+
+fn read_last_open_path() -> Option<PathBuf> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let raw = std::fs::read_to_string(last_open_marker_path()).ok()?;
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            None
+        } else {
+            Some(PathBuf::from(trimmed))
+        }
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let storage = wasm_storage().ok()?;
+        let raw = storage
+            .get_item("interior-designer-meta:last_open_path")
+            .ok()??;
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            None
+        } else {
+            Some(PathBuf::from(trimmed))
+        }
+    }
+}
+
+fn find_project_file_by_id(project_id: domain::ProjectId) -> Option<PathBuf> {
+    for entry in list_local_projects() {
+        if entry.is_autosave {
+            continue;
+        }
+        if let Ok(doc) = read_json_file(&entry.path)
+            && doc.project.id == project_id
+        {
+            return Some(entry.path);
+        }
+    }
+    None
 }
 
 fn ensure_projects_dir() -> Result<(), String> {
@@ -340,6 +409,9 @@ pub fn delete_local_project(persist: &mut PersistState, path: &Path) {
             if persist.last_local_path.as_ref().is_some_and(|p| p == path) {
                 persist.last_local_path = None;
             }
+            if read_last_open_path().as_deref() == Some(path) {
+                remember_last_open_path(&autosave_path());
+            }
             persist.last_error = None;
             persist.status = format!("Deleted {}", path.display());
         }
@@ -363,9 +435,15 @@ pub fn save_local(
             persist
                 .last_local_path
                 .clone()
+                .filter(|p| p != &autosave_path())
+                .or_else(|| find_project_file_by_id(doc.project.id))
                 .unwrap_or_else(|| default_save_path(workspace))
         });
         write_json_file(&path, &doc)?;
+        if path != autosave_path() {
+            let _ = write_json_file(&autosave_path(), &doc);
+        }
+        remember_last_open_path(&path);
         Ok(path)
     })() {
         Ok(path) => {
@@ -382,6 +460,9 @@ pub fn save_local(
 }
 
 pub fn load_local(workspace: &mut Workspace, persist: &mut PersistState, path: Option<PathBuf>) {
+    if workspace.dirty {
+        autosave_if_needed(workspace, persist, [0.0, 0.0, 0.0]);
+    }
     match (|| -> Result<(PathBuf, ProjectDocument), String> {
         let path = path
             .or_else(|| persist.last_local_path.clone())
@@ -389,18 +470,25 @@ pub fn load_local(workspace: &mut Workspace, persist: &mut PersistState, path: O
         let doc = read_json_file(&path)?;
         Ok((path, doc))
     })() {
-        Ok((path, doc)) => match workspace.apply_document(doc) {
-            Ok(()) => {
-                persist.last_local_path = Some(path.clone());
-                persist.last_error = None;
-                persist.status = format!("Loaded ← {}", path.display());
-                workspace.pending_camera_fit = true;
+        Ok((path, doc)) => {
+            if path != autosave_path() {
+                let _ = ensure_projects_dir();
+                let _ = write_json_file(&autosave_path(), &doc);
             }
-            Err(err) => {
-                persist.last_error = Some(err.to_string());
-                persist.status = format!("Load validation failed: {err}");
+            match workspace.apply_document(doc) {
+                Ok(()) => {
+                    persist.last_local_path = Some(path.clone());
+                    remember_last_open_path(&path);
+                    persist.last_error = None;
+                    persist.status = format!("Loaded ← {}", path.display());
+                    workspace.pending_camera_fit = true;
+                }
+                Err(err) => {
+                    persist.last_error = Some(err.to_string());
+                    persist.status = format!("Load validation failed: {err}");
+                }
             }
-        },
+        }
         Err(err) => {
             persist.last_error = Some(err.clone());
             persist.status = format!("Load failed: {err}");
@@ -408,16 +496,37 @@ pub fn load_local(workspace: &mut Workspace, persist: &mut PersistState, path: O
     }
 }
 
-/// Crash-recovery: restore `projects/autosave.json` when present.
+/// Crash-recovery: restore `projects/autosave.json` (and re-attach the open project file) when present.
 pub fn load_autosave_on_startup(
     mut workspace: ResMut<Workspace>,
     mut persist: ResMut<PersistState>,
 ) {
-    let path = autosave_path();
-    if !path.is_file() {
+    let autosave = autosave_path();
+    if read_json_file(&autosave).is_ok() {
+        load_local(&mut workspace, &mut persist, Some(autosave.clone()));
+        let remembered = read_last_open_path().filter(|p| {
+            p != &autosave
+                && read_json_file(p)
+                    .map(|d| d.project.id == workspace.project.id)
+                    .unwrap_or(false)
+        });
+        if let Some(named_path) =
+            remembered.or_else(|| find_project_file_by_id(workspace.project.id))
+        {
+            if let Ok(doc) = document_from_workspace(&workspace, [0.0, 0.0, 0.0]) {
+                let _ = write_json_file(&named_path, &doc);
+            }
+            persist.last_local_path = Some(named_path.clone());
+            remember_last_open_path(&named_path);
+            persist.status = format!("Loaded ← {}", named_path.display());
+        }
         return;
     }
-    load_local(&mut workspace, &mut persist, Some(path));
+    if let Some(remembered) = read_last_open_path()
+        && read_json_file(&remembered).is_ok()
+    {
+        load_local(&mut workspace, &mut persist, Some(remembered));
+    }
 }
 
 pub fn autosave_if_needed(
@@ -428,16 +537,27 @@ pub fn autosave_if_needed(
     if !workspace.dirty {
         return;
     }
-    match (|| -> Result<(), String> {
+    match (|| -> Result<PathBuf, String> {
         ensure_projects_dir()?;
         let doc = document_from_workspace(workspace, camera_focus)?;
-        write_json_file(&autosave_path(), &doc)?;
-        Ok(())
+        let target_path = persist
+            .last_local_path
+            .clone()
+            .filter(|p| p != &autosave_path())
+            .or_else(|| find_project_file_by_id(doc.project.id))
+            .or_else(|| persist.last_local_path.clone())
+            .unwrap_or_else(autosave_path);
+        write_json_file(&target_path, &doc)?;
+        if target_path != autosave_path() {
+            let _ = write_json_file(&autosave_path(), &doc);
+        }
+        remember_last_open_path(&target_path);
+        Ok(target_path)
     })() {
-        Ok(()) => {
-            // Keep dirty so an explicit Save still updates the named file;
-            // autosave is a crash-recovery copy.
-            persist.status = format!("Autosaved → {}", autosave_path().display());
+        Ok(target_path) => {
+            workspace.mark_clean();
+            persist.last_local_path = Some(target_path.clone());
+            persist.status = format!("Autosaved → {}", target_path.display());
             persist.last_error = None;
         }
         Err(err) => {
@@ -448,6 +568,7 @@ pub fn autosave_if_needed(
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+#[allow(dead_code)]
 pub fn pick_save_path(workspace: &Workspace) -> Option<PathBuf> {
     let _ = ensure_projects_dir();
     rfd::FileDialog::new()
@@ -469,6 +590,7 @@ pub fn pick_open_path() -> Option<PathBuf> {
 }
 
 #[cfg(target_arch = "wasm32")]
+#[allow(dead_code)]
 pub fn pick_save_path(_workspace: &Workspace) -> Option<PathBuf> {
     Some(projects_dir().join("browser_project.json"))
 }
@@ -542,8 +664,14 @@ pub fn save_to_server(
                 let path = persist
                     .last_local_path
                     .clone()
+                    .filter(|p| p != &autosave_path())
+                    .or_else(|| find_project_file_by_id(doc.project.id))
                     .unwrap_or_else(|| default_save_path(workspace));
                 let _ = write_json_file(&path, &doc);
+                if path != autosave_path() {
+                    let _ = write_json_file(&autosave_path(), &doc);
+                }
+                remember_last_open_path(&path);
                 persist.last_local_path = Some(path);
             }
             persist.last_error = None;
@@ -557,6 +685,7 @@ pub fn save_to_server(
 }
 
 #[cfg(target_arch = "wasm32")]
+#[allow(dead_code)]
 pub fn save_to_server(
     workspace: &mut Workspace,
     persist: &mut PersistState,
@@ -627,6 +756,7 @@ pub fn load_from_server(workspace: &mut Workspace, persist: &mut PersistState, i
 }
 
 #[cfg(target_arch = "wasm32")]
+#[allow(dead_code)]
 pub fn load_from_server(_workspace: &mut Workspace, persist: &mut PersistState, id: &str) {
     let id = id.trim().to_string();
     let url = format!(
@@ -661,9 +791,10 @@ pub fn camera_focus_array(query: &Query<&OrbitCamera, With<MainCamera>>) -> [f32
         .unwrap_or([0.0, 0.0, 0.0])
 }
 
-/// Periodic autosave while the project is dirty.
+/// Automatic save to the currently open project whenever changes occur.
 pub fn autosave_system(
     time: Res<Time>,
+    buttons: Res<ButtonInput<MouseButton>>,
     mut workspace: ResMut<Workspace>,
     mut persist: ResMut<PersistState>,
     cameras: Query<&OrbitCamera, With<MainCamera>>,
@@ -674,6 +805,10 @@ pub fn autosave_system(
             BrowserServerEvent::SaveOk { status, local_path } => {
                 if let Ok(doc) = document_from_workspace(&workspace, camera_focus_array(&cameras)) {
                     let _ = write_json_file(&local_path, &doc);
+                    if local_path != autosave_path() {
+                        let _ = write_json_file(&autosave_path(), &doc);
+                    }
+                    remember_last_open_path(&local_path);
                 }
                 workspace.mark_clean();
                 persist.last_local_path = Some(local_path);
@@ -710,7 +845,11 @@ pub fn autosave_system(
         }
     }
 
-    if !persist.autosave_timer.tick(time.delta()).just_finished() {
+    let timer_ready = persist.autosave_timer.tick(time.delta()).just_finished();
+    if !workspace.dirty {
+        return;
+    }
+    if buttons.pressed(MouseButton::Left) && !timer_ready {
         return;
     }
     let focus = camera_focus_array(&cameras);
