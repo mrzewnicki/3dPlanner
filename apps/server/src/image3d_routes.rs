@@ -436,6 +436,7 @@ mod tests {
             port: 0,
             database_url: None,
             asset_root: asset_root.clone(),
+            server_projects_dir: tmp.join("server-projects"),
             workspace_root: tmp.clone(),
             image3d_work_dir: work_dir.clone(),
             openai_key_present: false,

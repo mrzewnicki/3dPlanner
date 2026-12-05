@@ -9,6 +9,6 @@
     "axum": "0.8.9",
     "sqlx": "0.9.1"
   },
-  "apps": ["apps/web", "apps/server"],
+  "apps": ["apps/web", "apps/server", "apps/launcher"],
   "docs": ["README.md", "docs/PLAN.md", "docs/image-to-3d/model-selection.md"]
 }

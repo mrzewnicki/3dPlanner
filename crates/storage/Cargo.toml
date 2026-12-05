@@ -14,7 +14,7 @@ serde = { workspace = true }
 chrono = { workspace = true }
 thiserror = { workspace = true }
 async-trait = "0.1"
-tokio = { workspace = true, features = ["fs"] }
+tokio = { workspace = true, features = ["fs", "sync"] }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "fs"] }

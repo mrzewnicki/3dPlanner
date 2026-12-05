@@ -20,6 +20,7 @@ mod room_render;
 mod scene_setup;
 mod surface_materials;
 mod ui;
+mod update_client;
 mod workflow;
 mod workspace;
 

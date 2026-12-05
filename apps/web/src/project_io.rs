@@ -140,6 +140,8 @@ pub struct PersistState {
     pub last_error: Option<String>,
     /// Local project awaiting delete confirmation in the UI.
     pub pending_delete_project: Option<PathBuf>,
+    /// In-app GitHub Releases updater state.
+    pub updater: crate::update_client::UpdateUiState,
 }
 
 impl Default for PersistState {
@@ -156,11 +158,21 @@ impl Default for PersistState {
             ),
             last_error: None,
             pending_delete_project: None,
+            updater: crate::update_client::UpdateUiState::default(),
         }
     }
 }
 
 fn projects_dir() -> PathBuf {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        if let Ok(dir) = std::env::var("PLANNER_PROJECTS_DIR") {
+            let trimmed = dir.trim();
+            if !trimmed.is_empty() {
+                return PathBuf::from(trimmed);
+            }
+        }
+    }
     PathBuf::from(LOCAL_PROJECTS_DIR)
 }
 
@@ -844,6 +856,8 @@ pub fn autosave_system(
             }
         }
     }
+
+    crate::update_client::poll_update_events(&mut persist.updater);
 
     let timer_ready = persist.autosave_timer.tick(time.delta()).just_finished();
     if !workspace.dirty {

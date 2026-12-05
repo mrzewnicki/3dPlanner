@@ -6,8 +6,8 @@ use image3d::Image3dOrchestrator;
 use persistence::{PgProjectDocumentRepository, connect_optional, migrate};
 use std::sync::Arc;
 use storage::{
-    AssetStore, InMemoryProjectDocumentRepository, LocalFilesystemAssetStore,
-    ProjectDocumentRepository,
+    AssetStore, FileProjectDocumentRepository, InMemoryProjectDocumentRepository,
+    LocalFilesystemAssetStore, ProjectDocumentRepository,
 };
 use tracing::{info, warn};
 
@@ -30,7 +30,32 @@ pub struct AppStateInner {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DbBackend {
     Postgres,
+    LocalDisk,
+    #[allow(dead_code)]
     Memory,
+}
+
+fn build_local_disk_project_store(
+    dir: &std::path::Path,
+) -> (Arc<dyn ProjectDocumentRepository>, DbBackend) {
+    match std::fs::create_dir_all(dir) {
+        Ok(()) => (
+            Arc::new(FileProjectDocumentRepository::new(dir.to_path_buf()))
+                as Arc<dyn ProjectDocumentRepository>,
+            DbBackend::LocalDisk,
+        ),
+        Err(err) => {
+            warn!(
+                path = %dir.display(),
+                "could not create server_projects_dir, falling back to in-memory store: {err}"
+            );
+            (
+                Arc::new(InMemoryProjectDocumentRepository::default())
+                    as Arc<dyn ProjectDocumentRepository>,
+                DbBackend::Memory,
+            )
+        }
+    }
 }
 
 impl AppState {
@@ -47,12 +72,11 @@ impl AppState {
         let (projects, db_backend) = match connect_optional(config.database_url.as_deref()).await {
             Ok(Some(pool)) => {
                 if let Err(err) = migrate(&pool).await {
-                    warn!("migrations failed, falling back to in-memory store: {err}");
-                    (
-                        Arc::new(InMemoryProjectDocumentRepository::default())
-                            as Arc<dyn ProjectDocumentRepository>,
-                        DbBackend::Memory,
-                    )
+                    warn!(
+                        path = %config.server_projects_dir.display(),
+                        "migrations failed, falling back to local disk project store: {err}"
+                    );
+                    build_local_disk_project_store(&config.server_projects_dir)
                 } else {
                     info!("database pool ready (Postgres project store)");
                     (
@@ -63,20 +87,18 @@ impl AppState {
                 }
             }
             Ok(None) => {
-                info!("DATABASE_URL not set — using in-memory project store");
-                (
-                    Arc::new(InMemoryProjectDocumentRepository::default())
-                        as Arc<dyn ProjectDocumentRepository>,
-                    DbBackend::Memory,
-                )
+                info!(
+                    path = %config.server_projects_dir.display(),
+                    "DATABASE_URL not set — using local disk project store"
+                );
+                build_local_disk_project_store(&config.server_projects_dir)
             }
             Err(err) => {
-                warn!("database unavailable, using in-memory project store: {err}");
-                (
-                    Arc::new(InMemoryProjectDocumentRepository::default())
-                        as Arc<dyn ProjectDocumentRepository>,
-                    DbBackend::Memory,
-                )
+                warn!(
+                    path = %config.server_projects_dir.display(),
+                    "database unavailable, using local disk project store: {err}"
+                );
+                build_local_disk_project_store(&config.server_projects_dir)
             }
         };
 

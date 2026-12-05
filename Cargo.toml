@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "apps/web",
     "apps/server",
+    "apps/launcher",
     "crates/domain",
     "crates/shared",
     "crates/geometry",
@@ -19,7 +20,7 @@ members = [
     "crates/print",
     "crates/calculators",
 ]
-default-members = ["apps/web", "apps/server"]
+default-members = ["apps/web", "apps/server", "apps/launcher"]
 
 [workspace.package]
 version = "0.1.0"

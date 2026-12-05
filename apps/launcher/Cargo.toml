@@ -1,0 +1,16 @@
+[package]
+name = "launcher"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+description = "Windows desktop orchestrator and self-updater for Interior Designer"
+
+[[bin]]
+name = "InteriorDesigner"
+path = "src/main.rs"
+
+[dependencies]
+flate2 = "1.0"
+ureq = { version = "2.12", features = ["json"] }

@@ -2,6 +2,7 @@ use crate::ai_routes::ai_router;
 use crate::error::AppError;
 use crate::image3d_routes::image3d_router;
 use crate::state::{AppState, DbBackend};
+use crate::update_routes::update_router;
 use axum::extract::{Path, State};
 use axum::routing::get;
 use axum::{Json, Router};
@@ -23,6 +24,7 @@ pub fn router(state: AppState) -> Router {
         )
         .merge(ai_router())
         .merge(image3d_router())
+        .merge(update_router())
         .layer(TraceLayer::new_for_http())
         .layer(CorsLayer::permissive())
         .with_state(state)
@@ -42,6 +44,7 @@ struct HealthBody {
 async fn health(State(state): State<AppState>) -> Json<HealthBody> {
     let project_store = match state.inner.db_backend {
         DbBackend::Postgres => "postgres",
+        DbBackend::LocalDisk => "local_disk",
         DbBackend::Memory => "memory",
     };
     let ai = state.ai();

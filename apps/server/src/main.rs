@@ -4,6 +4,7 @@ mod error;
 mod image3d_routes;
 mod routes;
 mod state;
+mod update_routes;
 mod uploads;
 
 use crate::config::Config;

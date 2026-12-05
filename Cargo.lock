@@ -4383,6 +4383,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "launcher"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "ureq",
+]
+
+[[package]]
 name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6346,9 +6354,11 @@ dependencies = [
  "image3d",
  "persistence",
  "product",
+ "reqwest",
  "scene",
  "serde",
  "serde_json",
+ "sha2",
  "shared",
  "sqlx",
  "storage",

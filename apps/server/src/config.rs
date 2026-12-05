@@ -10,6 +10,8 @@ pub struct Config {
     pub database_url: Option<String>,
     /// Local asset root (filesystem). S3 comes later.
     pub asset_root: PathBuf,
+    /// Persistent disk fallback for server-saved projects when PostgreSQL is unset/unavailable.
+    pub server_projects_dir: PathBuf,
     /// Workspace root for locating `runtime/`, `models/`, and `workers/image-to-3d/`.
     pub workspace_root: PathBuf,
     /// Scratch directory for temporary local 3D generation job files.
@@ -58,8 +60,16 @@ impl Config {
             .filter(|s| !s.trim().is_empty());
 
         let asset_root = env::var("ASSET_ROOT")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
             .map(PathBuf::from)
-            .unwrap_or_else(|_| PathBuf::from("assets/uploads"));
+            .unwrap_or_else(|| PathBuf::from("assets/uploads"));
+
+        let server_projects_dir = env::var("PLANNER_SERVER_PROJECTS_DIR")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("projects/server-store"));
 
         let workspace_root = env::var("PLANNER_WORKSPACE_ROOT")
             .map(PathBuf::from)
@@ -83,6 +93,7 @@ impl Config {
             port,
             database_url,
             asset_root,
+            server_projects_dir,
             workspace_root,
             image3d_work_dir,
             openai_key_present,

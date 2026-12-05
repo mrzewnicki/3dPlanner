@@ -164,6 +164,27 @@ pub fn draw_shell(
             }
 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let upd_label = if let Some(st) = &persist.updater.last_status
+                    && st.update_available
+                {
+                    format!("⬆ Update v{}", st.latest_version)
+                } else {
+                    format!("v{} · Updates", env!("CARGO_PKG_VERSION"))
+                };
+                if ui
+                    .button(upd_label)
+                    .on_hover_text(
+                        "Check for application updates on GitHub Releases (projects & generated 3D models are preserved)",
+                    )
+                    .clicked()
+                {
+                    persist.updater.dialog_open = true;
+                    if persist.updater.last_status.is_none() {
+                        let srv = persist.server_url.clone();
+                        crate::update_client::check_for_updates(&srv, &mut persist.updater);
+                    }
+                }
+                ui.separator();
                 ui.label(format!("Phase 8 · {COORDINATE_SYSTEM}"));
             });
         });
@@ -474,6 +495,102 @@ pub fn draw_shell(
             persist.pending_delete_project = None;
         } else if cancel || !open {
             persist.pending_delete_project = None;
+        }
+    }
+
+    if persist.updater.dialog_open {
+        let mut open = persist.updater.dialog_open;
+        let mut trigger_check = false;
+        let mut trigger_apply = false;
+        egui::Window::new("Application Updates (GitHub Releases)")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(true)
+            .default_width(480.0)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .show(&ctx, |ui| {
+                ui.label(format!(
+                    "Installed version: v{}",
+                    env!("CARGO_PKG_VERSION")
+                ));
+                ui.horizontal(|ui| {
+                    ui.label("GitHub repo:");
+                    ui.text_edit_singleline(&mut persist.updater.repo_override);
+                    let busy = persist.updater.checking || persist.updater.applying;
+                    if ui
+                        .add_enabled(!busy, egui::Button::new("Check for updates"))
+                        .clicked()
+                    {
+                        trigger_check = true;
+                    }
+                });
+                ui.separator();
+                ui.weak(
+                    "Guarantee: Updates replace only `app/` binaries and scripts. Your saved projects (`data/projects`, `data/server-projects`), generated 3D GLB furniture models (`data/assets/uploads/furniture-assets`), and AI weights (`models/`) are never overwritten.",
+                );
+                ui.separator();
+
+                if persist.updater.status_is_error {
+                    ui.colored_label(
+                        egui::Color32::from_rgb(220, 80, 80),
+                        &persist.updater.status_message,
+                    );
+                } else {
+                    ui.label(&persist.updater.status_message);
+                }
+
+                if let Some(st) = persist.updater.last_status.clone() {
+                    ui.add_space(6.0);
+                    ui.label(format!("Latest release: v{}", st.latest_version));
+                    if let Some(asset) = &st.asset_name {
+                        ui.weak(format!("Update package: {asset}"));
+                    }
+                    if let Some(notes) = &st.notes
+                        && !notes.trim().is_empty()
+                    {
+                        ui.add_space(4.0);
+                        egui::ScrollArea::vertical()
+                            .max_height(140.0)
+                            .show(ui, |ui| {
+                                ui.label(notes);
+                            });
+                    }
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        let can_apply = st.update_available
+                            && st.can_self_update
+                            && !persist.updater.applying
+                            && !persist.updater.checking;
+                        if ui
+                            .add_enabled(
+                                can_apply,
+                                egui::Button::new(format!(
+                                    "Download & Install v{} (Safe Update)",
+                                    st.latest_version
+                                )),
+                            )
+                            .on_hover_text(
+                                "Saves your current project, downloads AppUpdate.zip, verifies SHA-256, updates app/, and restarts Interior Designer.",
+                            )
+                            .clicked()
+                        {
+                            trigger_apply = true;
+                        }
+                        if let Some(url) = &st.release_url {
+                            ui.hyperlink_to("View on GitHub", url);
+                        }
+                    });
+                }
+            });
+        persist.updater.dialog_open = open;
+        if trigger_check {
+            let srv = persist.server_url.clone();
+            crate::update_client::check_for_updates(&srv, &mut persist.updater);
+        }
+        if trigger_apply {
+            save_local(&mut workspace, &mut persist, focus, None);
+            let srv = persist.server_url.clone();
+            crate::update_client::apply_update(&srv, &mut persist.updater);
         }
     }
 

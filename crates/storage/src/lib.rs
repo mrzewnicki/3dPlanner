@@ -1,9 +1,11 @@
 //! Persistence ports (traits). Adapters live in `persistence` (Postgres) or here (memory / local FS).
 
 mod asset;
+mod file_projects;
 mod memory;
 
 pub use asset::{AssetStore, LocalFilesystemAssetStore, S3AssetStoreStub};
+pub use file_projects::FileProjectDocumentRepository;
 pub use memory::InMemoryProjectDocumentRepository;
 
 use async_trait::async_trait;

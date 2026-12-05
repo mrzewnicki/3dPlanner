@@ -15,7 +15,7 @@ use crate::types::{
 };
 use crate::worker::{ProgressCallback, PythonWorkerSupervisor, WorkerConfig};
 use chrono::Utc;
-use furniture::FurnitureDefinition;
+use furniture::{FurnitureDefinition, GeometrySpec};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;

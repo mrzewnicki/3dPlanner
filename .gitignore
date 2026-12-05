@@ -31,6 +31,7 @@ pkg/
 /debug/
 
 # Local project saves / uploads / generated 3D assets
+/projects/
 /projects/*.json
 /projects/.last_open_path
 /assets/uploads/
@@ -41,6 +42,6 @@ pkg/
 /models/
 /.cache/
 /logs/
-workers/image-to-3d/__pycache__/
-workers/image-to-3d/**/__pycache__/
+**/__pycache__/
+*.pyc
 
