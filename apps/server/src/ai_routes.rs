@@ -7,10 +7,14 @@ use ai::{
     proposal_to_rooms, result_to_definition, validate_image_meta,
 };
 use axum::extract::{Multipart, Path, State};
-use axum::routing::{get, post};
+use axum::http::StatusCode;
+use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use domain::ProjectId;
-use furniture::{ComplexityLevel, FurnitureCategory, FurnitureDefinition, default_library};
+use furniture::{
+    ComplexityLevel, FurnitureCategory, FurnitureDefinition, default_library,
+    is_builtin_definition_id,
+};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -25,6 +29,10 @@ pub fn ai_router() -> Router<AppState> {
         .route("/api/furniture/analyze/manual", post(manual_furniture))
         .route("/api/furniture/from-url", post(furniture_from_url))
         .route("/api/furniture/library", get(furniture_library))
+        .route(
+            "/api/furniture/library/{id}",
+            delete(delete_furniture_library_item),
+        )
         .route(
             "/api/floor-plans/{id}/apply",
             post(apply_floor_plan_to_project),
@@ -333,6 +341,20 @@ async fn furniture_library(State(state): State<AppState>) -> Json<Vec<FurnitureD
         }
     }
     Json(lib)
+}
+
+async fn delete_furniture_library_item(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<StatusCode, AppError> {
+    if is_builtin_definition_id(&id) {
+        return Err(AppError::bad_request(
+            "built-in catalog items cannot be deleted",
+        ));
+    }
+    // Idempotent: local-only / already-removed items still return success.
+    let _removed = state.image3d().remove_approved_definition(&id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Debug, Serialize)]

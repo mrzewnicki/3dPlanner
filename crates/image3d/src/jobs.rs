@@ -480,10 +480,95 @@ impl Image3dOrchestrator {
         self.read_library_index().await.definitions
     }
 
+    /// Remove an approved library definition and best-effort delete its stored assets.
+    /// Returns `Ok(true)` when an entry was removed, `Ok(false)` when it was already absent.
+    pub async fn remove_approved_definition(&self, def_id: &str) -> Result<bool, Image3dError> {
+        let _guard = self.inner.library_lock.lock().await;
+        let mut index = self.read_library_index().await;
+        let Some(pos) = index.definitions.iter().position(|d| d.id == def_id) else {
+            return Ok(false);
+        };
+        let removed = index.definitions.remove(pos);
+        let idx_bytes =
+            serde_json::to_vec_pretty(&index).map_err(|e| Image3dError::Storage(e.to_string()))?;
+        self.inner.assets.put(LIBRARY_INDEX_KEY, &idx_bytes).await?;
+
+        let asset_id = match &removed.geometry {
+            GeometrySpec::ImportedModel { asset_id, path, .. } => asset_id
+                .clone()
+                .or_else(|| asset_id_from_furniture_path(path)),
+            _ => None,
+        };
+
+        if let Some(asset_id) = asset_id {
+            let meta_key = format!("furniture-assets/{asset_id}/metadata.json");
+            let mut keys = Vec::new();
+            if let Ok(bytes) = self.inner.assets.get(&meta_key).await
+                && let Ok(meta) = serde_json::from_slice::<crate::types::GeneratedAssetMetadata>(&bytes)
+            {
+                keys.extend(asset_keys_from_meta(&meta));
+            } else {
+                keys.extend(fallback_asset_keys(&asset_id, &removed));
+            }
+            keys.push(meta_key);
+            keys.sort();
+            keys.dedup();
+            for key in keys {
+                if let Err(err) = self.inner.assets.delete(&key).await {
+                    warn!("failed deleting furniture asset `{key}`: {err}");
+                }
+            }
+        }
+
+        Ok(true)
+    }
+
     async fn read_library_index(&self) -> ApprovedLibraryIndex {
         match self.inner.assets.get(LIBRARY_INDEX_KEY).await {
             Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_default(),
             Err(_) => ApprovedLibraryIndex::default(),
         }
     }
+}
+
+fn asset_id_from_furniture_path(path: &str) -> Option<String> {
+    let clean = path.trim().trim_start_matches('/').replace('\\', "/");
+    let mut parts = clean.split('/');
+    if parts.next()? != "furniture-assets" {
+        return None;
+    }
+    parts.next().map(str::to_string)
+}
+
+fn asset_keys_from_meta(meta: &crate::types::GeneratedAssetMetadata) -> Vec<String> {
+    vec![
+        meta.original_glb_key.clone(),
+        meta.optimized_glb_key.clone(),
+        meta.source_image_key.clone(),
+        meta.preprocessed_image_key.clone(),
+        meta.thumbnail_key.clone(),
+    ]
+}
+
+fn fallback_asset_keys(asset_id: &str, def: &FurnitureDefinition) -> Vec<String> {
+    let prefix = format!("furniture-assets/{asset_id}");
+    let mut keys = vec![
+        format!("{prefix}/original-model.glb"),
+        format!("{prefix}/optimized-model.glb"),
+        format!("{prefix}/source-image.png"),
+        format!("{prefix}/preprocessed-image.png"),
+        format!("{prefix}/thumbnail.png"),
+    ];
+    if let GeometrySpec::ImportedModel {
+        path,
+        thumbnail_path,
+        ..
+    } = &def.geometry
+    {
+        keys.push(path.clone());
+        if let Some(thumb) = thumbnail_path {
+            keys.push(thumb.clone());
+        }
+    }
+    keys
 }

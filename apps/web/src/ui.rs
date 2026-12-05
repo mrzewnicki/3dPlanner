@@ -17,7 +17,8 @@ use crate::ai_client::{
 };
 use crate::image3d_client::{
     Image3dUiState, UiModelKind, UiScaleMode, approve_preview_to_library, cancel_local_3d_job,
-    pick_furniture_photo, refresh_image3d_status, start_local_3d_generation, trigger_model_install,
+    delete_server_furniture_library_item, pick_furniture_photo, refresh_image3d_status,
+    start_local_3d_generation, trigger_model_install,
 };
 use crate::library_thumbs::LibraryThumbCache;
 use crate::preview3d_pass::Preview3dPass;
@@ -1332,7 +1333,10 @@ fn surface_finish_editor(ui: &mut Ui, workspace: &mut Workspace) {
 #[cfg(not(target_arch = "wasm32"))]
 fn pick_texture_bytes() -> Option<(String, Vec<u8>)> {
     let path = rfd::FileDialog::new()
-        .add_filter("Images", &["png", "jpg", "jpeg"])
+        .add_filter(
+            "Images",
+            &["png", "jpg", "jpeg", "webp", "gif", "bmp", "tif", "tiff"],
+        )
         .pick_file()?;
     let data = std::fs::read(&path).ok()?;
     let mime = match path
@@ -1343,6 +1347,10 @@ fn pick_texture_bytes() -> Option<(String, Vec<u8>)> {
         .as_str()
     {
         "jpg" | "jpeg" => "image/jpeg".into(),
+        "webp" => "image/webp".into(),
+        "gif" => "image/gif".into(),
+        "bmp" => "image/bmp".into(),
+        "tif" | "tiff" => "image/tiff".into(),
         _ => "image/png".into(),
     };
     Some((mime, data))
@@ -1385,7 +1393,9 @@ fn begin_browser_texture_pick() {
         return;
     };
     input.set_type("file");
-    input.set_accept("image/png,image/jpeg,image/jpg");
+    input.set_accept(
+        "image/*,.png,.jpg,.jpeg,.webp,.gif,.bmp,.tif,.tiff,image/png,image/jpeg,image/webp,image/gif,image/bmp,image/tiff",
+    );
 
     let input_clone = input.clone();
     let onchange = Closure::<dyn FnMut(web_sys::Event)>::wrap(Box::new(move |_evt| {
@@ -1815,6 +1825,7 @@ fn furnish_library_dialog(
     if let Some(id) = remove {
         thumbs.invalidate(&id);
         let _ = workspace.remove_user_catalog_definition(&id);
+        delete_server_furniture_library_item(persist, &id);
     }
 }
 

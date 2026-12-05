@@ -608,7 +608,9 @@ where
         .dyn_into()
         .map_err(|_| "file input cast failed".to_string())?;
     input.set_type("file");
-    input.set_accept("image/png,image/jpeg,image/jpg");
+    input.set_accept(
+        "image/*,.png,.jpg,.jpeg,.webp,.gif,.bmp,.tif,.tiff,image/png,image/jpeg,image/webp,image/gif,image/bmp,image/tiff",
+    );
 
     let on_pick = Rc::new(RefCell::new(Some(on_pick)));
     let input_clone = input.clone();
@@ -1546,7 +1548,10 @@ fn format_import_http_error(status: u16, body: &str) -> String {
 #[cfg(not(target_arch = "wasm32"))]
 pub fn pick_image_path() -> Option<std::path::PathBuf> {
     rfd::FileDialog::new()
-        .add_filter("Images", &["png", "jpg", "jpeg"])
+        .add_filter(
+            "Images",
+            &["png", "jpg", "jpeg", "webp", "gif", "bmp", "tif", "tiff"],
+        )
         .pick_file()
 }
 

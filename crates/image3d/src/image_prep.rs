@@ -61,15 +61,20 @@ impl ImagePreparationService {
 
         let format = image::guess_format(raw_bytes).map_err(|e| {
             Image3dError::InvalidImage(format!(
-                "unsupported or corrupted image format (expected PNG, JPEG, or WebP): {e}"
+                "unsupported or corrupted image format (expected PNG, JPEG, WebP, GIF, BMP, or TIFF): {e}"
             ))
         })?;
         if !matches!(
             format,
-            ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::WebP
+            ImageFormat::Png
+                | ImageFormat::Jpeg
+                | ImageFormat::WebP
+                | ImageFormat::Gif
+                | ImageFormat::Bmp
+                | ImageFormat::Tiff
         ) {
             return Err(Image3dError::InvalidImage(format!(
-                "unsupported image format `{format:?}`; please provide PNG, JPEG, or WebP"
+                "unsupported image format `{format:?}`; please provide PNG, JPEG, WebP, GIF, BMP, or TIFF"
             )));
         }
 

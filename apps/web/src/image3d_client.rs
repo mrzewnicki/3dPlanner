@@ -286,6 +286,35 @@ pub fn sync_server_furniture_library(persist: &PersistState, state: &mut Image3d
     });
 }
 
+/// Persistently remove a user-approved catalog item from the server furniture library.
+pub fn delete_server_furniture_library_item(persist: &PersistState, def_id: &str) {
+    let url = format!(
+        "{}/api/furniture/library/{}",
+        persist.server_url.trim_end_matches('/'),
+        urlencoding_path_segment(def_id)
+    );
+    spawn_json_request("DELETE", url, None, move |_res| {
+        // Local catalog is already updated; server delete is best-effort/idempotent.
+    });
+}
+
+fn urlencoding_path_segment(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for b in value.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(b as char);
+            }
+            _ => {
+                out.push('%');
+                out.push(char::from(b"0123456789ABCDEF"[(b >> 4) as usize]));
+                out.push(char::from(b"0123456789ABCDEF"[(b & 0xf) as usize]));
+            }
+        }
+    }
+    out
+}
+
 pub fn trigger_model_install(persist: &PersistState, state: &mut Image3dUiState) {
     let url = format!(
         "{}/api/image3d/models/install",

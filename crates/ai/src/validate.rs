@@ -14,17 +14,31 @@ use furniture::{
 use glam::Vec3;
 
 pub const MAX_UPLOAD_BYTES: u64 = 8 * 1024 * 1024; // 8 MiB
-pub const ALLOWED_IMAGE_MIME: &[&str] = &["image/png", "image/jpeg", "image/jpg"];
+pub const ALLOWED_IMAGE_MIME: &[&str] = &[
+    "image/png",
+    "image/jpeg",
+    "image/jpg",
+    "image/webp",
+    "image/gif",
+    "image/bmp",
+    "image/x-ms-bmp",
+    "image/tiff",
+    "image/tif",
+];
+pub const ALLOWED_IMAGE_EXTENSIONS: &[&str] = &[
+    ".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tif", ".tiff",
+];
 
 pub fn validate_image_meta(mime: &str, size: u64, filename: &str) -> Result<(), AiError> {
     let mime = mime.to_ascii_lowercase();
+    let lower_name = filename.to_ascii_lowercase();
     let ok_mime = ALLOWED_IMAGE_MIME.contains(&mime.as_str())
-        || filename.to_ascii_lowercase().ends_with(".png")
-        || filename.to_ascii_lowercase().ends_with(".jpg")
-        || filename.to_ascii_lowercase().ends_with(".jpeg");
+        || ALLOWED_IMAGE_EXTENSIONS
+            .iter()
+            .any(|ext| lower_name.ends_with(ext));
     if !ok_mime {
         return Err(AiError::UnsupportedMedia(format!(
-            "only PNG/JPG images are supported (got mime={mime}, file={filename}). PDF deferred."
+            "only common image formats are supported (PNG/JPEG/WebP/GIF/BMP/TIFF); got mime={mime}, file={filename}"
         )));
     }
     if size == 0 {
