@@ -59,6 +59,13 @@ pub struct AiUiState {
     pub furniture_poll_in_flight: bool,
     /// Furnish AI / import dialog visibility.
     pub ai_dialog_open: bool,
+    /// AI / import wizard step: 0 = Source & GPT, 1 = Local mesh, 2 = Preview.
+    pub ai_import_step: u8,
+    /// When true, UI should copy manual/GPT fields into image3d once.
+    pub needs_image3d_handoff: bool,
+    /// Photo last sent to GPT furniture analyze — reused as Local 3D input.
+    pub gpt_reference_photo_name: Option<String>,
+    pub gpt_reference_photo_bytes: Option<Vec<u8>>,
 }
 
 impl AiUiState {
@@ -90,6 +97,10 @@ impl AiUiState {
             floor_poll_in_flight: false,
             furniture_poll_in_flight: false,
             ai_dialog_open: false,
+            ai_import_step: 0,
+            needs_image3d_handoff: false,
+            gpt_reference_photo_name: None,
+            gpt_reference_photo_bytes: None,
         }
     }
 
@@ -482,6 +493,22 @@ pub fn begin_furniture_photo_analyze(persist: &PersistState, ai: &mut AiUiState)
             let server_url = server_url.clone();
             spawn_local(async move {
                 let filename = file.name();
+                // Keep a copy for Local 3D before uploading to GPT analyze.
+                match JsFuture::from(file.array_buffer()).await {
+                    Ok(buf) => {
+                        let bytes = js_sys::Uint8Array::new(&buf).to_vec();
+                        push_browser_ai_event(BrowserAiEvent::FurnitureReferencePhoto {
+                            filename: filename.clone(),
+                            bytes,
+                        });
+                    }
+                    Err(err) => {
+                        push_browser_ai_event(BrowserAiEvent::Error(format!(
+                            "Could not read image bytes: {}",
+                            js_err(err)
+                        )));
+                    }
+                }
                 let form = match FormData::new() {
                     Ok(form) => form,
                     Err(err) => {
@@ -536,6 +563,7 @@ enum BrowserAiEvent {
     FloorJobPolled(Result<JobStatusDto, String>),
     FurnitureAnalyzeStarted { job_id: String, provider: String },
     FurnitureJobPolled(Result<JobStatusDto, String>),
+    FurnitureReferencePhoto { filename: String, bytes: Vec<u8> },
     ProductImported(Result<FromUrlRespDto, String>),
 }
 
@@ -693,7 +721,6 @@ async fn ensure_project_on_server(
     Err(format!("server HTTP {status}: {text}"))
 }
 
-#[cfg(target_arch = "wasm32")]
 fn furniture_definition_from_result(fr: &FurnitureResultDto) -> FurnitureDefinition {
     let (product_url, brand, description, image_urls) = empty_product_meta();
     FurnitureDefinition {
@@ -715,6 +742,20 @@ fn furniture_definition_from_result(fr: &FurnitureResultDto) -> FurnitureDefinit
         description,
         image_urls,
     }
+}
+
+/// Copy GPT / analyze draft into manual review fields for image3d handoff.
+fn apply_furniture_draft_fields(ai: &mut AiUiState, draft: &FurnitureDraftDto) {
+    ai.manual_name = draft.name.clone();
+    ai.manual_category = draft.category;
+    ai.manual_w = draft.width;
+    ai.manual_h = draft.height;
+    ai.manual_d = draft.depth;
+}
+
+fn advance_to_local_mesh_step(ai: &mut AiUiState) {
+    ai.ai_import_step = 1;
+    ai.needs_image3d_handoff = true;
 }
 
 fn apply_product_import(ai: &mut AiUiState, r: FromUrlRespDto) {
@@ -741,10 +782,11 @@ fn apply_product_import(ai: &mut AiUiState, r: FromUrlRespDto) {
     ai.pending_definition = Some(r.definition.clone());
     ai.last_furniture_name = r.definition.name.clone();
     ai.last_import_warnings = r.product.warnings.join("; ");
+    advance_to_local_mesh_step(ai);
     ai.set_ok(if r.product.needs_manual {
-        "Imported with gaps — review/edit manual fields, then Place"
+        "Imported with gaps — review fields, then continue to Local 3D"
     } else {
-        "Product imported — review and Place"
+        "Product imported — continue to Local 3D or Place procedural"
     });
 }
 
@@ -948,34 +990,13 @@ pub fn poll_jobs(
                     "completed" => {
                         if let Some(fr) = job.furniture_result {
                             ai.last_furniture_name = format!("[{}] {}", fr.source, fr.draft.name);
-                            // Build definition locally for placement
-                            let (product_url, brand, description, image_urls) =
-                                empty_product_meta();
-                            let def = FurnitureDefinition {
-                                id: fr.draft.id,
-                                name: fr.draft.name.clone(),
-                                category: fr.draft.category,
-                                dimensions: glam::Vec3::new(
-                                    fr.draft.width,
-                                    fr.draft.height,
-                                    fr.draft.depth,
-                                ),
-                                geometry: furniture::GeometrySpec::Composite {
-                                    recipe: fr.draft.recipe.unwrap_or(CompositeRecipe::Armchair),
-                                },
-                                materials: vec![furniture::MaterialSpec::solid(
-                                    "primary",
-                                    fr.draft.color.unwrap_or([0.5, 0.4, 0.3]),
-                                    0.75,
-                                )],
-                                complexity: ComplexityLevel::Medium,
-                                product_url,
-                                brand,
-                                description,
-                                image_urls,
-                            };
-                            ai.pending_definition = Some(def);
-                            ai.set_ok(format!("Furniture ready ({}) — Place to add", fr.source));
+                            apply_furniture_draft_fields(ai, &fr.draft);
+                            ai.pending_definition = Some(furniture_definition_from_result(&fr));
+                            advance_to_local_mesh_step(ai);
+                            ai.set_ok(format!(
+                                "Furniture ready ({}) — continue to Local 3D or Place procedural",
+                                fr.source
+                            ));
                         }
                         ai.furniture_job_id = None;
                     }
@@ -1052,10 +1073,15 @@ pub fn poll_jobs(
                     Err(err) => ai.set_err(err),
                 }
             }
+            BrowserAiEvent::FurnitureReferencePhoto { filename, bytes } => {
+                ai.gpt_reference_photo_name = Some(filename);
+                ai.gpt_reference_photo_bytes = Some(bytes);
+            }
             BrowserAiEvent::FurnitureAnalyzeStarted { job_id, provider } => {
                 ai.furniture_job_id = Some(job_id);
                 ai.furniture_poll_in_flight = false;
-                ai.status_line = format!("Furniture analyze started ({provider})");
+                ai.status_line =
+                    format!("Furniture analyze started ({provider}) — photo kept for Local 3D");
                 ai.status_is_error = false;
                 ai.busy = true;
             }
@@ -1067,9 +1093,11 @@ pub fn poll_jobs(
                             if let Some(fr) = job.furniture_result {
                                 ai.last_furniture_name =
                                     format!("[{}] {}", fr.source, fr.draft.name);
+                                apply_furniture_draft_fields(ai, &fr.draft);
                                 ai.pending_definition = Some(furniture_definition_from_result(&fr));
+                                advance_to_local_mesh_step(ai);
                                 ai.set_ok(format!(
-                                    "Furniture ready ({}) — Place to add",
+                                    "Furniture ready ({}) — continue to Local 3D or Place procedural",
                                     fr.source
                                 ));
                             }
@@ -1253,7 +1281,11 @@ pub fn upload_furniture_image(persist: &PersistState, ai: &mut AiUiState, path: 
     let filename = path
         .file_name()
         .and_then(|s| s.to_str())
-        .unwrap_or("furniture.jpg");
+        .unwrap_or("furniture.jpg")
+        .to_string();
+    // Keep the GPT reference image so Local 3D can reuse it.
+    ai.gpt_reference_photo_name = Some(filename.clone());
+    ai.gpt_reference_photo_bytes = Some(bytes.clone());
     let mime = if filename.to_ascii_lowercase().ends_with(".png") {
         "image/png"
     } else {
@@ -1281,7 +1313,10 @@ pub fn upload_furniture_image(persist: &PersistState, ai: &mut AiUiState, path: 
         Ok(resp) => match resp.into_json::<AnalyzeStartedDto>() {
             Ok(started) => {
                 ai.furniture_job_id = Some(started.job_id);
-                ai.status_line = format!("Furniture analyze started ({})", started.provider);
+                ai.status_line = format!(
+                    "Furniture analyze started ({}) — photo kept for Local 3D",
+                    started.provider
+                );
             }
             Err(e) => ai.status_line = format!("Furniture analyze parse: {e}"),
         },
@@ -1320,7 +1355,9 @@ pub fn submit_manual_furniture(persist: &PersistState, ai: &mut AiUiState) {
             Ok(m) => {
                 ai.pending_definition = Some(m.definition.clone());
                 ai.last_furniture_name = m.definition.name;
-                ai.status_line = "Manual definition ready — Place to add".into();
+                advance_to_local_mesh_step(ai);
+                ai.status_line =
+                    "Manual definition ready — continue to Local 3D or Place procedural".into();
             }
             Err(e) => ai.status_line = format!("Manual parse error: {e}"),
         },
@@ -1328,6 +1365,7 @@ pub fn submit_manual_furniture(persist: &PersistState, ai: &mut AiUiState) {
             // Offline fallback: build definition client-side
             let def = local_manual_definition(ai);
             ai.pending_definition = Some(def);
+            advance_to_local_mesh_step(ai);
             ai.status_line = format!("Offline manual definition (server: {e})");
         }
     }
@@ -1380,7 +1418,9 @@ fn local_manual_definition(ai: &AiUiState) -> FurnitureDefinition {
 #[cfg(target_arch = "wasm32")]
 pub fn submit_manual_furniture(_persist: &PersistState, ai: &mut AiUiState) {
     ai.pending_definition = Some(local_manual_definition(ai));
-    ai.status_line = "Manual definition ready (local)".into();
+    advance_to_local_mesh_step(ai);
+    ai.status_line =
+        "Manual definition ready (local) — continue to Local 3D or Place procedural".into();
 }
 
 #[derive(Debug, Deserialize)]

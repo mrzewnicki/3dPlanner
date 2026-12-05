@@ -115,14 +115,14 @@ pub fn draw_shell(
             let can_undo = workspace.history.can_undo();
             let can_redo = workspace.history.can_redo();
             if ui
-                .add_enabled(can_undo, egui::Button::new("↶ Undo"))
+                .add_enabled(can_undo, egui::Button::new("Undo"))
                 .on_hover_text("Ctrl+Z")
                 .clicked()
             {
                 workspace.undo();
             }
             if ui
-                .add_enabled(can_redo, egui::Button::new("↷ Redo"))
+                .add_enabled(can_redo, egui::Button::new("Redo"))
                 .on_hover_text("Ctrl+Y")
                 .clicked()
             {
@@ -298,13 +298,20 @@ pub fn draw_shell(
     {
         let mut open = ai.ai_dialog_open;
         let mut request_close = false;
+        let vp = ctx.viewport_rect();
+        let ai_w = 540.0_f32;
+        let ai_h = 640.0_f32;
+        let ai_pos = egui::pos2(
+            (vp.center().x - ai_w * 0.5).max(vp.left() + 16.0),
+            (vp.center().y - ai_h * 0.5).max(vp.top() + 16.0),
+        );
         egui::Window::new("AI / import")
             .open(&mut open)
             .collapsible(false)
             .resizable(true)
-            .default_width(410.0)
-            .default_height(560.0)
-            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .default_size([ai_w, ai_h])
+            .default_pos(ai_pos)
+            .order(egui::Order::Foreground)
             .show(&ctx, |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     furnish_ai_panel(ui, &mut workspace, &mut persist, &mut ai, &mut image3d);
@@ -323,15 +330,22 @@ pub fn draw_shell(
     {
         let mut open = workflow.library_dialog_open;
         let mut request_close = false;
-        let screen_h = ctx.viewport_rect().height();
+        let vp = ctx.viewport_rect();
+        let screen_h = vp.height();
+        let lib_w = 360.0_f32;
+        let lib_h = (screen_h * 0.55).clamp(280.0, 420.0);
+        let lib_pos = egui::pos2(
+            (vp.center().x - lib_w * 0.5 + 40.0).max(vp.left() + 16.0),
+            (vp.center().y - lib_h * 0.5 + 20.0).max(vp.top() + 16.0),
+        );
         egui::Window::new("Furniture library")
             .open(&mut open)
             .collapsible(false)
             .resizable(true)
-            .default_width(360.0)
-            .default_height((screen_h * 0.55).clamp(280.0, 420.0))
+            .default_size([lib_w, lib_h])
+            .default_pos(lib_pos)
             .max_height(screen_h * 0.75)
-            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .order(egui::Order::Foreground)
             .show(&ctx, |ui| {
                 furnish_library_dialog(ui, &mut workspace, &mut workflow);
                 ui.separator();
@@ -353,11 +367,20 @@ pub fn draw_shell(
         let mut open = true;
         let mut confirm = false;
         let mut cancel = false;
+        let vp = ctx.viewport_rect();
+        let del_w = 320.0_f32;
+        let del_h = 140.0_f32;
+        let del_pos = egui::pos2(
+            (vp.center().x - del_w * 0.5).max(vp.left() + 16.0),
+            (vp.center().y - del_h * 0.5).max(vp.top() + 16.0),
+        );
         egui::Window::new("Delete project?")
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
-            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .default_size([del_w, del_h])
+            .default_pos(del_pos)
+            .order(egui::Order::Foreground)
             .show(&ctx, |ui| {
                 ui.label("This cannot be undone.");
                 ui.label(egui::RichText::new(file_name).strong());
@@ -389,7 +412,7 @@ pub fn draw_shell(
         ui.horizontal(|ui| {
             match workflow.stage {
                 WorkflowStage::Project => {
-                    ui.label("Project: open saved · or Upload → Analyze · preview opens Layout");
+                    ui.label("Project: open saved · or Upload / Analyze · preview opens Layout");
                 }
                 WorkflowStage::Layout => {
                     ui.label("Layout: edit rooms · then Decorate, Furnish, or Journey");
@@ -423,7 +446,7 @@ pub fn draw_shell(
                 .period
                 .label();
                 ui.weak(format!(
-                    "N→{} · {h:02}:{m:02} ({period})",
+                    "N: {} · {h:02}:{m:02} ({period})",
                     match workspace.north_face {
                         WallSide::South => "plan top",
                         WallSide::North => "plan bottom",
@@ -557,7 +580,7 @@ fn project_left_upper(
         ui.heading("Saved projects");
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui
-                .small_button("Open file…")
+                .small_button("Open file...")
                 .on_hover_text("Open a project JSON from disk / picker")
                 .clicked()
             {
@@ -586,7 +609,7 @@ fn project_left_upper(
                             ui.horizontal(|ui| {
                                 ui.vertical(|ui| {
                                     let title = if is_current {
-                                        format!("● {}", entry.title)
+                                        format!("* {}", entry.title)
                                     } else {
                                         entry.title.clone()
                                     };
@@ -602,7 +625,7 @@ fn project_left_upper(
                                     |ui| {
                                         if ui
                                             .small_button("Delete")
-                                            .on_hover_text("Delete this saved project…")
+                                            .on_hover_text("Delete this saved project...")
                                             .clicked()
                                         {
                                             ask_delete = Some(entry.path.clone());
@@ -708,7 +731,7 @@ fn orientation_lighting_panel(ui: &mut Ui, workspace: &mut Workspace) {
         ] {
             let geo = WallSide::from_true_cardinal(true_dir, workspace.north_face);
             ui.weak(format!(
-                "{}→{}",
+                "{}:{}",
                 true_dir.label().chars().next().unwrap_or('?'),
                 match geo {
                     WallSide::South => "top",
@@ -807,9 +830,9 @@ fn floor_plan_import_panel(
         ui.horizontal(|ui| {
             ui.spinner();
             ui.label(if analyzing {
-                "Analyzing plan…"
+                "Analyzing plan..."
             } else {
-                "Uploading…"
+                "Uploading..."
             });
         });
         ui.add_space(4.0);
@@ -824,11 +847,11 @@ fn floor_plan_import_panel(
             .inner_margin(egui::Margin::same(8))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new("🖼").size(22.0));
+                    ui.label(egui::RichText::new("IMG").size(16.0).strong());
                     ui.vertical(|ui| {
                         ui.label(egui::RichText::new(&name).strong());
                         let meta = if analyzing {
-                            "Analyzing…".to_string()
+                            "Analyzing...".to_string()
                         } else if !ai.last_proposal_summary.is_empty() {
                             "Preview ready — open Layout".to_string()
                         } else {
@@ -842,7 +865,7 @@ fn floor_plan_import_panel(
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             if ui
-                .add_enabled(!busy, egui::Button::new("Replace…"))
+                .add_enabled(!busy, egui::Button::new("Replace..."))
                 .on_hover_text("Upload a different floor-plan image")
                 .clicked()
             {
@@ -860,7 +883,7 @@ fn floor_plan_import_panel(
         ui.weak("No plan uploaded yet.");
         ui.add_space(4.0);
         if ui
-            .add_enabled(!busy, egui::Button::new("Upload PNG/JPG…"))
+            .add_enabled(!busy, egui::Button::new("Upload PNG/JPG..."))
             .on_hover_text("Upload a floor-plan image")
             .clicked()
         {
@@ -909,7 +932,7 @@ fn layout_left_upper(
     if workspace.rooms.is_empty() {
         ui.colored_label(
             egui::Color32::from_rgb(180, 180, 120),
-            "No rooms yet — Create room or Project → Analyze.",
+            "No rooms yet — Create room or Project / Analyze.",
         );
     } else {
         let selected = workspace.editor.selected_room;
@@ -1187,7 +1210,7 @@ fn surface_finish_editor(ui: &mut Ui, workspace: &mut Workspace) {
     ui.label("Custom texture");
     ui.horizontal(|ui| {
         if ui
-            .button("Upload…")
+            .button("Upload...")
             .on_hover_text("PNG or JPG texture for this surface")
             .clicked()
         {
@@ -1416,14 +1439,14 @@ fn furnish_left_upper(
 
     ui.horizontal(|ui| {
         if ui
-            .button("Furniture library…")
+            .button("Furniture library...")
             .on_hover_text("Browse, search, and filter catalog items to place")
             .clicked()
         {
             workflow.library_dialog_open = true;
         }
         if ui
-            .button("AI / import…")
+            .button("AI / import...")
             .on_hover_text("Open photo analyze, URL import, and manual furniture tools")
             .clicked()
         {
@@ -1547,7 +1570,7 @@ fn furnish_library_dialog(ui: &mut Ui, workspace: &mut Workspace, workflow: &mut
         ui.add(
             egui::TextEdit::singleline(&mut workflow.library_search)
                 .desired_width(120.0)
-                .hint_text("Name, brand, id…"),
+                .hint_text("Name, brand, id..."),
         );
         if !workflow.library_search.is_empty()
             && ui.small_button("✕").on_hover_text("Clear search").clicked()
@@ -1699,7 +1722,7 @@ fn furnish_left_lower(ui: &mut Ui, workspace: &mut Workspace) {
         for w in &workspace.collision_warnings {
             ui.colored_label(
                 egui::Color32::from_rgb(220, 150, 40),
-                format!("⚠ {}", w.message()),
+                format!("! {}", w.message()),
             );
         }
     } else if workspace.editor.selected_furniture.is_some() {
@@ -1719,6 +1742,46 @@ fn furnish_right_lower(ui: &mut Ui, workspace: &mut Workspace, workflow: &mut Wo
         .on_hover_text("Show distance guides while placing or moving furniture");
 }
 
+fn sync_import_into_image3d(ai: &mut AiUiState, image3d: &mut Image3dUiState) {
+    let urls_changed = ai.imported_image_urls != image3d.product_image_candidates;
+    if urls_changed {
+        image3d.product_image_candidates = ai.imported_image_urls.clone();
+        image3d.selected_product_image_idx = 0;
+        if !image3d.product_image_candidates.is_empty() {
+            image3d.use_product_image = true;
+        }
+    }
+    // Prefer the photo previously sent to GPT as Local 3D input.
+    let suggest_gpt_photo = ai.needs_image3d_handoff
+        || (ai.ai_import_step == 1
+            && image3d.selected_photo_bytes.is_none()
+            && !image3d.use_product_image
+            && ai.gpt_reference_photo_bytes.is_some());
+    if suggest_gpt_photo {
+        if let (Some(name), Some(bytes)) = (
+            ai.gpt_reference_photo_name.clone(),
+            ai.gpt_reference_photo_bytes.clone(),
+        ) {
+            image3d.selected_photo_name = Some(name);
+            image3d.selected_photo_bytes = Some(bytes);
+            image3d.use_product_image = false;
+        }
+    }
+    // Copy GPT/URL/manual metadata while preparing (step 0) or after an explicit handoff.
+    let handoff = ai.needs_image3d_handoff || urls_changed || ai.ai_import_step == 0;
+    if handoff {
+        if !ai.manual_name.is_empty() {
+            image3d.item_name = ai.manual_name.clone();
+        }
+        image3d.category = ai.manual_category;
+        image3d.target_w = ai.manual_w;
+        image3d.target_h = ai.manual_h;
+        image3d.target_d = ai.manual_d;
+        image3d.use_target_dimensions = true;
+        ai.needs_image3d_handoff = false;
+    }
+}
+
 fn furnish_ai_panel(
     ui: &mut Ui,
     workspace: &mut Workspace,
@@ -1730,97 +1793,188 @@ fn furnish_ai_panel(
         image3d.status_checked_once = true;
         refresh_image3d_status(persist, image3d);
     }
-    if ai.imported_image_urls != image3d.product_image_candidates {
-        image3d.product_image_candidates = ai.imported_image_urls.clone();
-        image3d.selected_product_image_idx = 0;
-        if !image3d.product_image_candidates.is_empty() {
-            image3d.use_product_image = true;
-            image3d.item_name = ai.manual_name.clone();
-            image3d.category = ai.manual_category;
-            image3d.target_w = ai.manual_w;
-            image3d.target_h = ai.manual_h;
-            image3d.target_d = ai.manual_d;
-        }
+    sync_import_into_image3d(ai, image3d);
+
+    // Auto-advance to preview when a local mesh is ready.
+    if image3d.completed_job_id.is_some() && ai.ai_import_step < 2 {
+        ai.ai_import_step = 2;
     }
 
-    draw_local_image3d_section(ui, persist, ai, image3d);
+    draw_ai_import_step_bar(ui, ai);
 
+    ui.add_space(6.0);
+    match ai.ai_import_step {
+        0 => draw_ai_source_gpt_step(ui, workspace, persist, ai),
+        1 => draw_local_image3d_section(ui, persist, ai, image3d),
+        _ => draw_image3d_preview_step(ui, persist, ai, image3d),
+    }
+
+    ui.add_space(8.0);
     ui.separator();
-    ui.heading("Cloud / Procedural Import");
-    let busy = ai.busy || ai.furniture_job_id.is_some();
-    show_ai_status(ui, ai, busy);
-
-    ui.label("Furniture photo → procedural definition");
     ui.horizontal(|ui| {
+        let step = ai.ai_import_step;
         if ui
-            .add_enabled(!busy, egui::Button::new("Analyze photo…"))
-            .on_hover_text("Upload a furniture photo for procedural AI recipe analysis")
+            .add_enabled(step > 0, egui::Button::new("< Back"))
             .clicked()
         {
-            begin_furniture_photo_analyze(persist, ai);
+            ai.ai_import_step = step.saturating_sub(1);
         }
-        if ui
-            .button("Place procedural result")
-            .on_hover_text("Adds pending procedural definition to catalog and room")
-            .clicked()
-        {
-            if let Some(def) = ai.pending_definition.take() {
-                let _ = workspace.place_catalog_definition(def);
-                ai.set_ok("Placed AI/manual furniture");
-            } else {
-                ai.set_err(
-                    "No pending furniture definition — import, analyze, or create manual first",
-                );
-            }
-        }
-    });
-    if !ai.last_furniture_name.is_empty() {
-        ui.weak(&ai.last_furniture_name);
-    }
-
-    ui.separator();
-    ui.label("Product URL import");
-    ui.add_enabled(!busy, egui::TextEdit::singleline(&mut ai.product_url));
-    if ui
-        .add_enabled(!busy, egui::Button::new("Import from URL"))
-        .on_hover_text(
-            "POST /api/furniture/from-url (extracts metadata, dimensions & product images)",
-        )
-        .clicked()
-    {
-        import_product_url(persist, ai);
-    }
-    if !ai.last_import_warnings.is_empty() {
-        ui.weak(&ai.last_import_warnings);
-    }
-
-    ui.label("Manual fallback / review");
-    ui.text_edit_singleline(&mut ai.manual_name);
-    ui.horizontal(|ui| {
-        ui.label("Brand");
-        ui.text_edit_singleline(&mut ai.manual_brand);
-    });
-    ui.text_edit_singleline(&mut ai.manual_description);
-    egui::ComboBox::from_label("Category")
-        .selected_text(ai.manual_category.label())
-        .show_ui(ui, |ui| {
-            for cat in [
-                FurnitureCategory::Seating,
-                FurnitureCategory::Table,
-                FurnitureCategory::Sleeping,
-                FurnitureCategory::Storage,
-                FurnitureCategory::Desk,
-                FurnitureCategory::Media,
-            ] {
-                ui.selectable_value(&mut ai.manual_category, cat, cat.label());
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let next_label = match step {
+                0 => "Next: Local 3D",
+                1 => "Next: Preview",
+                _ => "Next",
+            };
+            let can_next = step < 2;
+            if ui
+                .add_enabled(can_next, egui::Button::new(next_label))
+                .clicked()
+            {
+                if step == 0 {
+                    ai.needs_image3d_handoff = true;
+                }
+                ai.ai_import_step = (step + 1).min(2);
             }
         });
-    ui.add(egui::Slider::new(&mut ai.manual_w, 0.2..=4.0).text("W"));
-    ui.add(egui::Slider::new(&mut ai.manual_h, 0.2..=3.0).text("H"));
-    ui.add(egui::Slider::new(&mut ai.manual_d, 0.2..=4.0).text("D"));
-    if ui.button("Create manual definition").clicked() {
-        submit_manual_furniture(persist, ai);
-    }
+    });
+}
+
+fn draw_ai_import_step_bar(ui: &mut Ui, ai: &mut AiUiState) {
+    let labels = ["1 · Source & GPT", "2 · Local 3D", "3 · Preview"];
+    ui.horizontal(|ui| {
+        for (idx, label) in labels.iter().enumerate() {
+            let selected = ai.ai_import_step as usize == idx;
+            if ui.selectable_label(selected, *label).clicked() {
+                if idx == 1 && ai.ai_import_step == 0 {
+                    ai.needs_image3d_handoff = true;
+                }
+                ai.ai_import_step = idx as u8;
+            }
+            if idx + 1 < labels.len() {
+                ui.weak(">");
+            }
+        }
+    });
+    ui.separator();
+    match ai.ai_import_step {
+        0 => ui.weak(
+            "Prepare metadata with GPT photo analysis, product URL, or manual fields before generating a local mesh.",
+        ),
+        1 => ui.weak(
+            "Generate a textured GLB on the local GPU using the prepared name, dimensions, and image.",
+        ),
+        _ => ui.weak("Review the generated mesh in the room, then approve or discard."),
+    };
+}
+
+fn draw_ai_source_gpt_step(
+    ui: &mut Ui,
+    workspace: &mut Workspace,
+    persist: &mut PersistState,
+    ai: &mut AiUiState,
+) {
+    let busy = ai.busy || ai.furniture_job_id.is_some();
+    show_ai_status(ui, ai, busy);
+    ui.add_space(4.0);
+
+    egui::Frame::group(ui.style()).show(ui, |ui| {
+        ui.strong("GPT photo analysis");
+        ui.small("Upload a furniture photo — OpenAI vision fills name, category, and dimensions.");
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(!busy, egui::Button::new("Analyze photo..."))
+                .on_hover_text("Upload a furniture photo for GPT vision analysis")
+                .clicked()
+            {
+                begin_furniture_photo_analyze(persist, ai);
+            }
+            if ui
+                .button("Place procedural result")
+                .on_hover_text("Adds pending procedural definition to catalog and room")
+                .clicked()
+            {
+                if let Some(def) = ai.pending_definition.take() {
+                    let _ = workspace.place_catalog_definition(def);
+                    ai.set_ok("Placed AI/manual furniture");
+                } else {
+                    ai.set_err(
+                        "No pending furniture definition — import, analyze, or create manual first",
+                    );
+                }
+            }
+        });
+        if !ai.last_furniture_name.is_empty() {
+            ui.weak(&ai.last_furniture_name);
+        }
+        if let Some(name) = &ai.gpt_reference_photo_name {
+            ui.weak(format!("Reference photo kept for Local 3D: {name}"));
+        }
+    });
+
+    ui.add_space(8.0);
+    egui::Frame::group(ui.style()).show(ui, |ui| {
+        ui.strong("Product URL import");
+        ui.small("Fetches product images, brand, and dimensions for Local 3D.");
+        ui.add_space(4.0);
+        ui.add_enabled(
+            !busy,
+            egui::TextEdit::singleline(&mut ai.product_url).hint_text("https://..."),
+        );
+        if ui
+            .add_enabled(!busy, egui::Button::new("Import from URL"))
+            .on_hover_text(
+                "POST /api/furniture/from-url (extracts metadata, dimensions and product images)",
+            )
+            .clicked()
+        {
+            import_product_url(persist, ai);
+        }
+        if !ai.last_import_warnings.is_empty() {
+            ui.weak(&ai.last_import_warnings);
+        }
+    });
+
+    ui.add_space(8.0);
+    egui::Frame::group(ui.style()).show(ui, |ui| {
+        ui.strong("Manual review");
+        ui.small("Edit fields after GPT / URL, or create a procedural definition by hand.");
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            ui.label("Name");
+            ui.add(egui::TextEdit::singleline(&mut ai.manual_name).desired_width(220.0));
+        });
+        ui.horizontal(|ui| {
+            ui.label("Brand");
+            ui.add(egui::TextEdit::singleline(&mut ai.manual_brand).desired_width(220.0));
+        });
+        ui.label("Description");
+        ui.add(
+            egui::TextEdit::multiline(&mut ai.manual_description)
+                .desired_rows(2)
+                .desired_width(f32::INFINITY),
+        );
+        egui::ComboBox::from_id_salt("ai_manual_category")
+            .selected_text(format!("Category: {}", ai.manual_category.label()))
+            .show_ui(ui, |ui| {
+                for cat in [
+                    FurnitureCategory::Seating,
+                    FurnitureCategory::Table,
+                    FurnitureCategory::Sleeping,
+                    FurnitureCategory::Storage,
+                    FurnitureCategory::Desk,
+                    FurnitureCategory::Media,
+                ] {
+                    ui.selectable_value(&mut ai.manual_category, cat, cat.label());
+                }
+            });
+        ui.add(egui::Slider::new(&mut ai.manual_w, 0.2..=4.0).text("Width (m)"));
+        ui.add(egui::Slider::new(&mut ai.manual_h, 0.2..=3.0).text("Height (m)"));
+        ui.add(egui::Slider::new(&mut ai.manual_d, 0.2..=4.0).text("Depth (m)"));
+        if ui.button("Create manual definition").clicked() {
+            submit_manual_furniture(persist, ai);
+        }
+    });
 }
 
 fn draw_local_image3d_section(
@@ -1830,13 +1984,61 @@ fn draw_local_image3d_section(
     image3d: &mut Image3dUiState,
 ) {
     ui.horizontal(|ui| {
-        ui.heading("Local 3D Generation (AI Mesh)");
+        ui.heading("Local 3D Generation");
         if ui.small_button("Refresh").clicked() {
             refresh_image3d_status(persist, image3d);
         }
     });
 
-    // Hardware & model readiness bar
+    egui::Frame::group(ui.style()).show(ui, |ui| {
+        ui.strong("Prepared from Source & GPT");
+        ui.small(format!(
+            "{} · {} · {:.2} × {:.2} × {:.2} m",
+            image3d.item_name,
+            image3d.category.label(),
+            image3d.target_w,
+            image3d.target_h,
+            image3d.target_d
+        ));
+        if image3d.use_product_image && !image3d.product_image_candidates.is_empty() {
+            ui.weak(format!(
+                "Image: product URL #{}",
+                image3d.selected_product_image_idx + 1
+            ));
+        } else if let Some(name) = &image3d.selected_photo_name {
+            let from_gpt = ai
+                .gpt_reference_photo_name
+                .as_ref()
+                .is_some_and(|n| n == name);
+            if from_gpt {
+                ui.weak(format!("Image: {name} (from GPT analyze)"));
+            } else {
+                ui.weak(format!("Image: {name}"));
+            }
+        } else if ai.gpt_reference_photo_name.is_some() {
+            ui.weak("Image: GPT analyze photo available — will use on handoff");
+        } else {
+            ui.weak("Image: none yet — choose a photo or import a URL on step 1");
+        }
+        if !ai.manual_brand.is_empty() || !ai.product_url.is_empty() {
+            ui.weak(format!(
+                "Brand: {} · URL: {}",
+                if ai.manual_brand.is_empty() {
+                    "—"
+                } else {
+                    ai.manual_brand.as_str()
+                },
+                if ai.product_url.is_empty() {
+                    "—"
+                } else {
+                    ai.product_url.as_str()
+                }
+            ));
+        }
+    });
+
+    ui.add_space(6.0);
+
     if let Some(sub) = &image3d.subsystem {
         if let Some(gpu) = &sub.hardware.selected_adapter {
             let ready_color = if sub.ready {
@@ -1865,16 +2067,20 @@ fn draw_local_image3d_section(
             ui.weak(instr);
         }
     } else {
-        ui.weak("Checking local GPU & model readiness…");
+        ui.weak("Checking local GPU & model readiness...");
     }
 
-    // Collapsible Model Setup (gated SF3D HF token or offline weight bundle)
+    let setup_open = image3d.subsystem.as_ref().is_some_and(|s| !s.ready);
     egui::CollapsingHeader::new("Model weights & offline setup")
-        .default_open(image3d.subsystem.as_ref().is_some_and(|s| !s.ready))
+        .default_open(setup_open)
         .show(ui, |ui| {
             if let Some(sub) = &image3d.subsystem {
                 for m in &sub.models {
-                    let badge = if m.installed { "✓ Installed" } else { "○ Not installed" };
+                    let badge = if m.installed {
+                        "[OK] Installed"
+                    } else {
+                        "[ ] Not installed"
+                    };
                     ui.small(format!("{} — {}", m.display_name, badge));
                 }
             }
@@ -1892,20 +2098,6 @@ fn draw_local_image3d_section(
                         UiModelKind::Triposr.label(),
                     );
                 });
-            if image3d.install_model_choice == UiModelKind::Sf3d {
-                ui.small(
-                    "Stable Fast 3D is gated under the Stability AI Community License. Enter an authorized HF token (used once in RAM, never saved) or an offline folder path:",
-                );
-                ui.add(
-                    egui::TextEdit::singleline(&mut image3d.ephemeral_hf_token)
-                        .password(true)
-                        .hint_text("hf_... (optional if importing offline folder)"),
-                );
-            }
-            ui.add(
-                egui::TextEdit::singleline(&mut image3d.offline_bundle_path)
-                    .hint_text("Optional offline weights folder path"),
-            );
             if ui
                 .add_enabled(!image3d.is_busy(), egui::Button::new("Install / Verify Model"))
                 .clicked()
@@ -1916,7 +2108,6 @@ fn draw_local_image3d_section(
 
     let busy = image3d.is_busy();
 
-    // Status / progress feedback
     if image3d.active_job_id.is_some() {
         ui.add(
             egui::ProgressBar::new(image3d.job_progress.clamp(0.0, 1.0))
@@ -1935,239 +2126,306 @@ fn draw_local_image3d_section(
         ui.weak(&image3d.status_message);
     }
 
-    // Input image source
-    ui.horizontal(|ui| {
+    ui.add_space(4.0);
+    egui::Frame::group(ui.style()).show(ui, |ui| {
+        ui.strong("Input image");
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(!busy, egui::Button::new("Choose photo..."))
+                .on_hover_text(
+                    "Select a local PNG, JPG, or WebP photo of a single piece of furniture",
+                )
+                .clicked()
+            {
+                pick_furniture_photo(image3d);
+            }
+            if let Some(fname) = &image3d.selected_photo_name {
+                let active = !image3d.use_product_image;
+                if ui.selectable_label(active, fname).clicked() {
+                    image3d.use_product_image = false;
+                }
+            }
+        });
+
+        if !image3d.product_image_candidates.is_empty() {
+            ui.checkbox(
+                &mut image3d.use_product_image,
+                format!(
+                    "Use image from imported URL ({} found)",
+                    image3d.product_image_candidates.len()
+                ),
+            );
+            if image3d.use_product_image {
+                let cur_idx = image3d
+                    .selected_product_image_idx
+                    .min(image3d.product_image_candidates.len() - 1);
+                egui::ComboBox::from_id_salt("image3d_prod_img")
+                    .selected_text(format!("Product image #{}", cur_idx + 1))
+                    .show_ui(ui, |ui| {
+                        for (idx, u) in image3d.product_image_candidates.iter().enumerate() {
+                            let short = if u.len() > 44 { &u[..44] } else { u.as_str() };
+                            ui.selectable_value(
+                                &mut image3d.selected_product_image_idx,
+                                idx,
+                                format!("#{} · {}...", idx + 1, short),
+                            );
+                        }
+                    });
+            }
+        }
+    });
+
+    ui.add_space(4.0);
+    egui::Frame::group(ui.style()).show(ui, |ui| {
+        ui.strong("Generation");
+        ui.horizontal(|ui| {
+            ui.label("Name");
+            ui.add_enabled(
+                !busy,
+                egui::TextEdit::singleline(&mut image3d.item_name).desired_width(200.0),
+            );
+        });
+
+        egui::ComboBox::from_id_salt("image3d_category")
+            .selected_text(format!("Category: {}", image3d.category.label()))
+            .show_ui(ui, |ui| {
+                for cat in [
+                    FurnitureCategory::Seating,
+                    FurnitureCategory::Table,
+                    FurnitureCategory::Sleeping,
+                    FurnitureCategory::Storage,
+                    FurnitureCategory::Desk,
+                    FurnitureCategory::Media,
+                ] {
+                    ui.selectable_value(&mut image3d.category, cat, cat.label());
+                }
+            });
+
+        egui::ComboBox::from_id_salt("image3d_provider")
+            .selected_text(image3d.provider.label())
+            .show_ui(ui, |ui| {
+                ui.selectable_value(
+                    &mut image3d.provider,
+                    UiModelKind::Sf3d,
+                    UiModelKind::Sf3d.label(),
+                );
+                ui.selectable_value(
+                    &mut image3d.provider,
+                    UiModelKind::Triposr,
+                    UiModelKind::Triposr.label(),
+                );
+            });
+
+        ui.checkbox(&mut image3d.remove_background, "Auto-remove background");
+        ui.checkbox(
+            &mut image3d.use_target_dimensions,
+            "Target physical dimensions (m)",
+        );
+        if image3d.use_target_dimensions {
+            match image3d.scale_mode {
+                UiScaleMode::UniformFit => {
+                    ui.add(
+                        egui::Slider::new(&mut image3d.target_h, 0.2..=3.0)
+                            .text("Target Height (Y m)"),
+                    );
+                    ui.small("Width & Depth scale uniformly from AI mesh proportions.");
+                }
+                UiScaleMode::ExactNonUniform => {
+                    ui.add(egui::Slider::new(&mut image3d.target_w, 0.2..=4.0).text("Width (X m)"));
+                    ui.add(egui::Slider::new(&mut image3d.target_h, 0.2..=3.0).text("Height (Y m)"));
+                    ui.add(egui::Slider::new(&mut image3d.target_d, 0.2..=4.0).text("Depth (Z m)"));
+                }
+                UiScaleMode::NativeRaw => {
+                    ui.small("Uses unscaled native bounds returned by the AI model.");
+                }
+            }
+        }
+
+        egui::CollapsingHeader::new("Advanced generation options")
+            .default_open(false)
+            .show(ui, |ui| {
+                egui::ComboBox::from_id_salt("image3d_tex_res")
+                    .selected_text(format!("{}px texture", image3d.texture_resolution))
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut image3d.texture_resolution, 512, "512px (Fast)");
+                        ui.selectable_value(
+                            &mut image3d.texture_resolution,
+                            1024,
+                            "1024px (Default)",
+                        );
+                        ui.selectable_value(
+                            &mut image3d.texture_resolution,
+                            2048,
+                            "2048px (High)",
+                        );
+                    });
+                ui.add(
+                    egui::Slider::new(&mut image3d.foreground_ratio, 0.65..=0.98)
+                        .text("Foreground fill ratio"),
+                );
+                if image3d.provider == UiModelKind::Sf3d {
+                    egui::ComboBox::from_id_salt("image3d_remesh")
+                        .selected_text(format!("Remesh: {}", image3d.remesh_option))
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(
+                                &mut image3d.remesh_option,
+                                "none".into(),
+                                "none (raw isosurface)",
+                            );
+                            ui.selectable_value(
+                                &mut image3d.remesh_option,
+                                "triangle".into(),
+                                "triangle (isotropic)",
+                            );
+                            ui.selectable_value(
+                                &mut image3d.remesh_option,
+                                "quad".into(),
+                                "quad (dominant)",
+                            );
+                        });
+                } else {
+                    egui::ComboBox::from_id_salt("image3d_mc_res")
+                        .selected_text(format!("Mesh grid: {}³", image3d.mc_resolution))
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut image3d.mc_resolution, 128, "128³ (Fast)");
+                            ui.selectable_value(
+                                &mut image3d.mc_resolution,
+                                196,
+                                "196³ (Balanced)",
+                            );
+                            ui.selectable_value(
+                                &mut image3d.mc_resolution,
+                                256,
+                                "256³ (High detail)",
+                            );
+                        });
+                }
+                if image3d.use_target_dimensions {
+                    egui::ComboBox::from_id_salt("image3d_scale_mode")
+                        .selected_text(image3d.scale_mode.label())
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(
+                                &mut image3d.scale_mode,
+                                UiScaleMode::UniformFit,
+                                UiScaleMode::UniformFit.label(),
+                            );
+                            ui.selectable_value(
+                                &mut image3d.scale_mode,
+                                UiScaleMode::ExactNonUniform,
+                                UiScaleMode::ExactNonUniform.label(),
+                            );
+                            ui.selectable_value(
+                                &mut image3d.scale_mode,
+                                UiScaleMode::NativeRaw,
+                                UiScaleMode::NativeRaw.label(),
+                            );
+                        });
+                }
+            });
+
+        ui.add_space(4.0);
         if ui
-            .add_enabled(!busy, egui::Button::new("Choose photo…"))
-            .on_hover_text("Select a local PNG, JPG, or WebP photo of a single piece of furniture")
+            .add_enabled(!busy, egui::Button::new("Generate 3D Model (Local GPU)"))
             .clicked()
         {
-            pick_furniture_photo(image3d);
-        }
-        if let Some(fname) = &image3d.selected_photo_name {
-            let active = !image3d.use_product_image;
-            if ui.selectable_label(active, fname).clicked() {
-                image3d.use_product_image = false;
-            }
-        }
-    });
-
-    if !image3d.product_image_candidates.is_empty() {
-        ui.checkbox(
-            &mut image3d.use_product_image,
-            format!(
-                "Use image from imported URL ({} found)",
-                image3d.product_image_candidates.len()
-            ),
-        );
-        if image3d.use_product_image {
-            let cur_idx = image3d
-                .selected_product_image_idx
-                .min(image3d.product_image_candidates.len() - 1);
-            egui::ComboBox::from_id_salt("image3d_prod_img")
-                .selected_text(format!("Product image #{}", cur_idx + 1))
-                .show_ui(ui, |ui| {
-                    for (idx, u) in image3d.product_image_candidates.iter().enumerate() {
-                        let short = if u.len() > 44 { &u[..44] } else { u.as_str() };
-                        ui.selectable_value(
-                            &mut image3d.selected_product_image_idx,
-                            idx,
-                            format!("#{} · {}…", idx + 1, short),
-                        );
-                    }
-                });
-        }
-    }
-
-    // Item metadata & generation parameters
-    ui.horizontal(|ui| {
-        ui.label("Name");
-        ui.add_enabled(!busy, egui::TextEdit::singleline(&mut image3d.item_name));
-    });
-
-    egui::ComboBox::from_id_salt("image3d_category")
-        .selected_text(format!("Category: {}", image3d.category.label()))
-        .show_ui(ui, |ui| {
-            for cat in [
-                FurnitureCategory::Seating,
-                FurnitureCategory::Table,
-                FurnitureCategory::Sleeping,
-                FurnitureCategory::Storage,
-                FurnitureCategory::Desk,
-                FurnitureCategory::Media,
-            ] {
-                ui.selectable_value(&mut image3d.category, cat, cat.label());
-            }
-        });
-
-    egui::ComboBox::from_id_salt("image3d_provider")
-        .selected_text(image3d.provider.label())
-        .show_ui(ui, |ui| {
-            ui.selectable_value(
-                &mut image3d.provider,
-                UiModelKind::Sf3d,
-                UiModelKind::Sf3d.label(),
+            start_local_3d_generation(
+                persist,
+                &ai.product_url,
+                &ai.manual_brand,
+                &ai.manual_description,
+                image3d,
             );
-            ui.selectable_value(
-                &mut image3d.provider,
-                UiModelKind::Triposr,
-                UiModelKind::Triposr.label(),
-            );
-        });
-
-    ui.horizontal(|ui| {
-        ui.checkbox(&mut image3d.remove_background, "Auto-remove background");
-        egui::ComboBox::from_id_salt("image3d_tex_res")
-            .selected_text(format!("{}px tex", image3d.texture_resolution))
-            .show_ui(ui, |ui| {
-                ui.selectable_value(&mut image3d.texture_resolution, 512, "512px (Fast)");
-                ui.selectable_value(&mut image3d.texture_resolution, 1024, "1024px (Default)");
-                ui.selectable_value(&mut image3d.texture_resolution, 2048, "2048px (High)");
-            });
-    });
-
-    ui.add(
-        egui::Slider::new(&mut image3d.foreground_ratio, 0.65..=0.98)
-            .text("Foreground fill ratio"),
-    );
-
-    if image3d.provider == UiModelKind::Sf3d {
-        egui::ComboBox::from_id_salt("image3d_remesh")
-            .selected_text(format!("Remesh: {}", image3d.remesh_option))
-            .show_ui(ui, |ui| {
-                ui.selectable_value(&mut image3d.remesh_option, "none".into(), "none (raw isosurface)");
-                ui.selectable_value(&mut image3d.remesh_option, "triangle".into(), "triangle (isotropic)");
-                ui.selectable_value(&mut image3d.remesh_option, "quad".into(), "quad (dominant)");
-            });
-    } else {
-        egui::ComboBox::from_id_salt("image3d_mc_res")
-            .selected_text(format!("Mesh grid: {}³", image3d.mc_resolution))
-            .show_ui(ui, |ui| {
-                ui.selectable_value(&mut image3d.mc_resolution, 128, "128³ (Fast)");
-                ui.selectable_value(&mut image3d.mc_resolution, 196, "196³ (Balanced)");
-                ui.selectable_value(&mut image3d.mc_resolution, 256, "256³ (High detail)");
-            });
-    }
-
-    ui.checkbox(
-        &mut image3d.use_target_dimensions,
-        "Target physical dimensions (m)",
-    );
-    if image3d.use_target_dimensions {
-        egui::ComboBox::from_id_salt("image3d_scale_mode")
-            .selected_text(image3d.scale_mode.label())
-            .show_ui(ui, |ui| {
-                ui.selectable_value(
-                    &mut image3d.scale_mode,
-                    UiScaleMode::UniformFit,
-                    UiScaleMode::UniformFit.label(),
-                );
-                ui.selectable_value(
-                    &mut image3d.scale_mode,
-                    UiScaleMode::ExactNonUniform,
-                    UiScaleMode::ExactNonUniform.label(),
-                );
-                ui.selectable_value(
-                    &mut image3d.scale_mode,
-                    UiScaleMode::NativeRaw,
-                    UiScaleMode::NativeRaw.label(),
-                );
-            });
-        match image3d.scale_mode {
-            UiScaleMode::UniformFit => {
-                ui.add(egui::Slider::new(&mut image3d.target_h, 0.2..=3.0).text("Target Height (Y m)"));
-                ui.small("Width & Depth scale uniformly from AI mesh proportions.");
-            }
-            UiScaleMode::ExactNonUniform => {
-                ui.add(egui::Slider::new(&mut image3d.target_w, 0.2..=4.0).text("Width (X m)"));
-                ui.add(egui::Slider::new(&mut image3d.target_h, 0.2..=3.0).text("Height (Y m)"));
-                ui.add(egui::Slider::new(&mut image3d.target_d, 0.2..=4.0).text("Depth (Z m)"));
-            }
-            UiScaleMode::NativeRaw => {
-                ui.small("Uses unscaled native bounds returned by the AI model.");
-            }
         }
+    });
+}
+
+fn draw_image3d_preview_step(
+    ui: &mut Ui,
+    persist: &PersistState,
+    ai: &mut AiUiState,
+    image3d: &mut Image3dUiState,
+) {
+    let busy = image3d.is_busy();
+    let Some(meta) = image3d.completed_meta.clone() else {
+        ui.label("No 3D preview yet.");
+        ui.weak("Generate a model on step 2, then return here to approve.");
+        if ui.button("< Back to Local 3D").clicked() {
+            ai.ai_import_step = 1;
+        }
+        return;
+    };
+    if image3d.completed_job_id.is_none() {
+        ui.label("No 3D preview yet.");
+        if ui.button("< Back to Local 3D").clicked() {
+            ai.ai_import_step = 1;
+        }
+        return;
     }
 
-    if ui
-        .add_enabled(!busy, egui::Button::new("Generate 3D Model (Local GPU)"))
-        .clicked()
-    {
-        start_local_3d_generation(
-            persist,
-            &ai.product_url,
-            &ai.manual_brand,
-            &ai.manual_description,
-            image3d,
-        );
-    }
+    egui::Frame::group(ui.style()).show(ui, |ui| {
+        ui.strong("3D Preview Ready — Review before saving to Library");
+        ui.add_space(4.0);
+        ui.small(format!(
+            "Model: {} ({}) · {} tris, {} verts",
+            meta.model_id,
+            &meta.model_revision[..meta.model_revision.len().min(8)],
+            meta.triangle_count,
+            meta.vertex_count
+        ));
+        ui.small(format!(
+            "Normalized bounds: {:.2} × {:.2} × {:.2} m  (provenance: {})",
+            meta.final_dimensions_m[0],
+            meta.final_dimensions_m[1],
+            meta.final_dimensions_m[2],
+            meta.dimension_status
+        ));
+        if let Some(dev) = meta.proportion_deviation
+            && dev > 0.12
+        {
+            ui.colored_label(
+                egui::Color32::from_rgb(225, 175, 70),
+                format!(
+                    "Note: AI mesh proportions differ by {:.0}% from target W×D. Use Exact W × H × D box in Advanced options on step 2 if exact fit is desired.",
+                    dev * 100.0
+                ),
+            );
+        }
 
-    // Pre-approval 3D Preview & Inspection card
-    if let Some(meta) = image3d.completed_meta.clone()
-        && image3d.completed_job_id.is_some()
-    {
-        ui.separator();
-        egui::Frame::group(ui.style()).show(ui, |ui| {
-            ui.strong("3D Preview Ready — Review before saving to Library");
-            ui.small(format!(
-                "Model: {} ({}) · {} tris, {} verts",
-                meta.model_id,
-                &meta.model_revision[..meta.model_revision.len().min(8)],
-                meta.triangle_count,
-                meta.vertex_count
-            ));
-            ui.small(format!(
-                "Normalized bounds: {:.2} × {:.2} × {:.2} m  (provenance: {})",
-                meta.final_dimensions_m[0],
-                meta.final_dimensions_m[1],
-                meta.final_dimensions_m[2],
-                meta.dimension_status
-            ));
-            if let Some(dev) = meta.proportion_deviation
-                && dev > 0.12
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            ui.checkbox(&mut image3d.show_scene_preview, "Preview in 3D room");
+            ui.checkbox(&mut image3d.preview_turntable, "Turntable rotate");
+        });
+        if image3d.show_scene_preview && !image3d.preview_turntable {
+            ui.add(
+                egui::Slider::new(&mut image3d.preview_yaw, 0.0..=std::f32::consts::TAU)
+                    .text("Preview yaw"),
+            );
+        }
+
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(!busy, egui::Button::new("Approve & Place"))
+                .clicked()
             {
-                ui.colored_label(
-                    egui::Color32::from_rgb(225, 175, 70),
-                    format!(
-                        "Note: AI mesh proportions differ by {:.0}% from target W×D. Switch Scale Mode to `Exact W × H × D box` above if exact fit is desired.",
-                        dev * 100.0
-                    ),
-                );
+                approve_preview_to_library(persist, image3d, true);
             }
-
-            ui.horizontal(|ui| {
-                ui.checkbox(&mut image3d.show_scene_preview, "Preview in 3D room");
-                ui.checkbox(&mut image3d.preview_turntable, "Turntable rotate");
-            });
-            if image3d.show_scene_preview && !image3d.preview_turntable {
-                ui.add(
-                    egui::Slider::new(&mut image3d.preview_yaw, 0.0..=std::f32::consts::TAU)
-                        .text("Preview yaw"),
-                );
+            if ui
+                .add_enabled(!busy, egui::Button::new("Approve to Library"))
+                .clicked()
+            {
+                approve_preview_to_library(persist, image3d, false);
             }
-
-            ui.horizontal(|ui| {
-                if ui
-                    .add_enabled(!busy, egui::Button::new("Approve & Place"))
-                    .clicked()
-                {
-                    approve_preview_to_library(persist, image3d, true);
-                }
-                if ui
-                    .add_enabled(!busy, egui::Button::new("Approve to Library"))
-                    .clicked()
-                {
-                    approve_preview_to_library(persist, image3d, false);
-                }
-                if ui
-                    .add_enabled(!busy, egui::Button::new("Discard"))
-                    .clicked()
-                {
-                    image3d.discard_preview();
-                }
-            });
+            if ui
+                .add_enabled(!busy, egui::Button::new("Discard"))
+                .clicked()
+            {
+                image3d.discard_preview();
+                ai.ai_import_step = 1;
+            }
         });
-    }
+    });
 }
 
 fn show_ai_status(ui: &mut Ui, ai: &AiUiState, busy: bool) {
@@ -2175,7 +2433,7 @@ fn show_ai_status(ui: &mut Ui, ai: &AiUiState, busy: bool) {
     if busy {
         ui.colored_label(
             egui::Color32::from_rgb(120, 170, 220),
-            format!("⏳ {}", ai.status_line),
+            format!("... {}", ai.status_line),
         );
     } else if err {
         ui.colored_label(egui::Color32::from_rgb(220, 100, 90), &ai.status_line);
