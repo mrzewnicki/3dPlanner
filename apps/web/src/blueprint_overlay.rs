@@ -132,7 +132,7 @@ pub fn draw_blueprint_labels(
     Ok(())
 }
 
-/// Semi-transparent room names centered on each floor (Layout toggle).
+/// Soft room names centered on each floor (Layout toggle).
 pub fn draw_room_floor_labels(
     mut contexts: bevy_egui::EguiContexts,
     workflow: Res<WorkflowState>,
@@ -155,8 +155,11 @@ pub fn draw_room_floor_labels(
         egui::Id::new("room_floor_labels"),
     ));
 
-    let fill = egui::Color32::from_rgba_unmultiplied(255, 255, 255, 72);
-    let outline = egui::Color32::from_rgba_unmultiplied(20, 28, 40, 90);
+    // High-contrast halo + fill so names stay legible on light and dark floors
+    // without looking like solid UI chips.
+    let fill = egui::Color32::from_rgba_unmultiplied(252, 252, 255, 230);
+    let outline_outer = egui::Color32::from_rgba_unmultiplied(12, 16, 24, 160);
+    let outline_inner = egui::Color32::from_rgba_unmultiplied(12, 16, 24, 210);
 
     for room in &workspace.rooms {
         let name = room.name.trim();
@@ -167,15 +170,42 @@ pub fn draw_room_floor_labels(
         let Some(screen) = world_to_egui(camera, cam_tf, window, pos) else {
             continue;
         };
-        let font = egui::FontId::proportional(15.0);
-        // Soft outline so labels stay readable on light and dark floors.
-        for (dx, dy) in [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)] {
+        let font = egui::FontId::proportional(16.0);
+        // Dual-radius halo (cardinal + diagonal) for readable edges at any zoom.
+        for (dx, dy) in [
+            (-2.0, 0.0),
+            (2.0, 0.0),
+            (0.0, -2.0),
+            (0.0, 2.0),
+            (-1.5, -1.5),
+            (1.5, -1.5),
+            (-1.5, 1.5),
+            (1.5, 1.5),
+        ] {
             painter.text(
                 screen + egui::vec2(dx, dy),
                 egui::Align2::CENTER_CENTER,
                 name,
                 font.clone(),
-                outline,
+                outline_outer,
+            );
+        }
+        for (dx, dy) in [
+            (-1.0, 0.0),
+            (1.0, 0.0),
+            (0.0, -1.0),
+            (0.0, 1.0),
+            (-1.0, -1.0),
+            (1.0, -1.0),
+            (-1.0, 1.0),
+            (1.0, 1.0),
+        ] {
+            painter.text(
+                screen + egui::vec2(dx, dy),
+                egui::Align2::CENTER_CENTER,
+                name,
+                font.clone(),
+                outline_inner,
             );
         }
         painter.text(

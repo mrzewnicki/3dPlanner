@@ -46,6 +46,31 @@ pub(crate) struct RoomWallPart {
     exterior_outward: Option<Vec3>,
 }
 
+/// Hinged door leaf — swung ajar in editor modes, fully open in Journey.
+#[derive(Component, Debug, Clone, Copy)]
+pub(crate) struct DoorLeaf {
+    pub hinge_x: f32,
+    pub hinge_z: f32,
+    pub leaf_w: f32,
+    pub leaf_h: f32,
+    pub wall_yaw: f32,
+}
+
+impl DoorLeaf {
+    /// Slightly ajar pose used outside Journey.
+    pub const SWING_AJAR: f32 = 0.28;
+    /// Fully open (~90°) so walkers can pass in Journey.
+    pub const SWING_OPEN: f32 = std::f32::consts::FRAC_PI_2;
+
+    pub fn transform_for_swing(self, swing_offset: f32) -> Transform {
+        let swing = self.wall_yaw + swing_offset;
+        let leaf_cx = self.hinge_x + swing.cos() * (self.leaf_w * 0.5);
+        let leaf_cz = self.hinge_z - swing.sin() * (self.leaf_w * 0.5);
+        Transform::from_xyz(leaf_cx, self.leaf_h * 0.5, leaf_cz)
+            .with_rotation(Quat::from_rotation_y(swing))
+    }
+}
+
 #[derive(Component)]
 pub(crate) struct PlanSolidVisual;
 
@@ -518,6 +543,8 @@ pub fn sync_room_geometry(
                     let wall_len = wall_vec.length();
                     let mut opening_parts: Vec<(Handle<Mesh>, Handle<StandardMaterial>, Transform)> =
                         Vec::new();
+                    let mut door_leaves: Vec<(Handle<Mesh>, Handle<StandardMaterial>, DoorLeaf)> =
+                        Vec::new();
                     let mut cap_entry: Option<(Handle<Mesh>, Handle<StandardMaterial>, Transform)> =
                         None;
 
@@ -590,16 +617,15 @@ pub fn sync_room_geometry(
                                 let leaf_h = (o.height - post_t).max(1.8);
                                 let leaf_t = 0.04_f32;
                                 let hinge2 = start + dir2 * (o.along + post_t);
-                                let swing_angle = yaw + 0.28_f32;
-                                let leaf_cx = hinge2.x + swing_angle.cos() * (leaf_w * 0.5);
-                                let leaf_cz = hinge2.y - swing_angle.sin() * (leaf_w * 0.5);
+                                let leaf = DoorLeaf {
+                                    hinge_x: hinge2.x,
+                                    hinge_z: hinge2.y,
+                                    leaf_w,
+                                    leaf_h,
+                                    wall_yaw: yaw,
+                                };
                                 let leaf_mesh = meshes.add(Cuboid::new(leaf_w, leaf_h, leaf_t));
-                                opening_parts.push((
-                                    leaf_mesh,
-                                    door_leaf_mat.clone(),
-                                    Transform::from_xyz(leaf_cx, leaf_h * 0.5, leaf_cz)
-                                        .with_rotation(Quat::from_rotation_y(swing_angle)),
-                                ));
+                                door_leaves.push((leaf_mesh, door_leaf_mat.clone(), leaf));
                             } else {
                                 let sill_mesh =
                                     meshes.add(Cuboid::new(o.width, post_t, frame_depth));
@@ -671,6 +697,16 @@ pub fn sync_room_geometry(
                         }
                         for (m, mat, tf) in opening_parts {
                             wparent.spawn((Mesh3d(m), MeshMaterial3d(mat), tf));
+                        }
+                        for (m, mat, leaf) in door_leaves {
+                            let tf = leaf.transform_for_swing(DoorLeaf::SWING_AJAR);
+                            wparent.spawn((
+                                Name::new("DoorLeaf"),
+                                Mesh3d(m),
+                                MeshMaterial3d(mat),
+                                tf,
+                                leaf,
+                            ));
                         }
                     });
                 }
@@ -800,6 +836,21 @@ pub fn sync_ceiling_visibility(
     };
     for mut vis in &mut ceilings {
         *vis = visibility;
+    }
+}
+
+/// Swing door leaves fully open in Journey so the doorway is clear to walk through.
+pub fn sync_door_leaf_open(
+    workflow: Res<WorkflowState>,
+    mut leaves: Query<(&DoorLeaf, &mut Transform)>,
+) {
+    let swing = if workflow.stage == WorkflowStage::Journey {
+        DoorLeaf::SWING_OPEN
+    } else {
+        DoorLeaf::SWING_AJAR
+    };
+    for (leaf, mut transform) in &mut leaves {
+        *transform = leaf.transform_for_swing(swing);
     }
 }
 

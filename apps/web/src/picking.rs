@@ -52,7 +52,9 @@ pub fn handle_editor_shortcuts(
     let ctrl = keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
     let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
 
-    if keys.just_pressed(KeyCode::Escape) {
+    let journey = workflow.stage == WorkflowStage::Journey;
+
+    if keys.just_pressed(KeyCode::Escape) && !journey {
         workspace.clear_furniture_selection();
         workspace.editor.clear_surface_selection();
         workspace.mark_materials_dirty();
@@ -78,13 +80,13 @@ pub fn handle_editor_shortcuts(
     if workflow.stage == WorkflowStage::Furnish && keys.just_pressed(KeyCode::KeyE) {
         workspace.rotate_selected_by(-FRAC_PI_2);
     }
-    if keys.just_pressed(KeyCode::Digit2) {
+    if !journey && keys.just_pressed(KeyCode::Digit2) {
         workspace.set_view_mode(ViewMode::TopDown2D);
     }
     if keys.just_pressed(KeyCode::Digit3) {
         workspace.set_view_mode(ViewMode::Perspective3D);
     }
-    if keys.just_pressed(KeyCode::KeyV) {
+    if !journey && keys.just_pressed(KeyCode::KeyV) {
         workspace.toggle_view_mode();
     }
 
@@ -131,6 +133,12 @@ pub fn handle_pick_and_drag(
     mut drag: ResMut<DragSession>,
     workflow: Res<WorkflowState>,
 ) {
+    if workflow.stage == WorkflowStage::Journey {
+        drag.active = false;
+        drag.starts.clear();
+        return;
+    }
+
     let Ok(window) = windows.single() else {
         return;
     };

@@ -1,4 +1,4 @@
-//! Application shell: staged Project → Layout → Decorate → Furnish workflow.
+//! Application shell: staged Project → Layout → Decorate → Furnish → Journey workflow.
 
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
@@ -16,6 +16,7 @@ use crate::ai_client::{
     start_floor_analyze, submit_manual_furniture,
 };
 use crate::camera::OrbitCamera;
+use crate::journey::JourneyState;
 use crate::project_io::{
     self, PersistState, camera_focus_array, list_local_projects, load_from_server, load_local,
     pick_open_path, pick_save_path, save_local, save_to_server,
@@ -30,6 +31,7 @@ pub fn ui_shell_system(
     mut persist: ResMut<PersistState>,
     mut ai: ResMut<AiUiState>,
     mut workflow: ResMut<WorkflowState>,
+    mut journey: ResMut<JourneyState>,
     cameras: Query<&OrbitCamera, With<MainCamera>>,
 ) -> Result {
     let ctx = contexts.ctx_mut()?;
@@ -106,13 +108,20 @@ pub fn ui_shell_system(
 
             ui.separator();
             let mode = workspace.editor.view_mode;
-            if ui
-                .selectable_label(mode == ViewMode::TopDown2D, "2D")
-                .on_hover_text("Top-down plan (V / 2)")
-                .clicked()
-            {
-                workspace.set_view_mode(ViewMode::TopDown2D);
-            }
+            let journey_active = workflow.stage == WorkflowStage::Journey;
+            ui.add_enabled_ui(!journey_active, |ui| {
+                if ui
+                    .selectable_label(mode == ViewMode::TopDown2D, "2D")
+                    .on_hover_text(if journey_active {
+                        "2D is disabled during Journey"
+                    } else {
+                        "Top-down plan (V / 2)"
+                    })
+                    .clicked()
+                {
+                    workspace.set_view_mode(ViewMode::TopDown2D);
+                }
+            });
             if ui
                 .selectable_label(mode == ViewMode::Perspective3D, "3D")
                 .on_hover_text("Perspective (V / 3)")
@@ -152,27 +161,26 @@ pub fn ui_shell_system(
                 {
                     workflow.go_layout(&mut workspace);
                 }
-
-                if workflow.plan_accepted {
-                    if ui
-                        .selectable_label(stage == WorkflowStage::Decorate, "Decorate")
-                        .on_hover_text("Paint floors, walls, and ceilings")
-                        .clicked()
-                    {
-                        let _ = workflow.try_go_decorate(&mut workspace);
-                    }
-                    if ui
-                        .selectable_label(stage == WorkflowStage::Furnish, "Furnish")
-                        .on_hover_text("Place and arrange furniture")
-                        .clicked()
-                    {
-                        let _ = workflow.try_go_furnish(&mut workspace);
-                    }
-                } else {
-                    ui.add_enabled(false, egui::Button::new("Decorate"))
-                        .on_hover_text("Accept the layout first");
-                    ui.add_enabled(false, egui::Button::new("Furnish"))
-                        .on_hover_text("Accept the layout first");
+                if ui
+                    .selectable_label(stage == WorkflowStage::Decorate, "Decorate")
+                    .on_hover_text("Paint floors, walls, and ceilings")
+                    .clicked()
+                {
+                    workflow.go_decorate(&mut workspace);
+                }
+                if ui
+                    .selectable_label(stage == WorkflowStage::Furnish, "Furnish")
+                    .on_hover_text("Place and arrange furniture")
+                    .clicked()
+                {
+                    workflow.go_furnish(&mut workspace);
+                }
+                if ui
+                    .selectable_label(stage == WorkflowStage::Journey, "Journey")
+                    .on_hover_text("Walk through the project in first person")
+                    .clicked()
+                {
+                    workflow.go_journey(&mut workspace);
                 }
             });
             let measured = stage_buttons.response.rect.width();
@@ -180,14 +188,6 @@ pub fn ui_shell_system(
             if (buttons_width - measured).abs() > 0.5 {
                 ui.ctx().request_repaint();
             }
-
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if workflow.plan_accepted {
-                    ui.colored_label(egui::Color32::from_rgb(100, 180, 120), "Layout accepted");
-                } else {
-                    ui.weak("Layout not accepted yet");
-                }
-            });
         });
     });
 
@@ -197,14 +197,7 @@ pub fn ui_shell_system(
         .show(&mut root, |ui| {
             match workflow.stage {
                 WorkflowStage::Project => {
-                    project_stage_panel(
-                        ui,
-                        &mut workspace,
-                        &mut persist,
-                        &mut ai,
-                        &mut workflow,
-                        focus,
-                    );
+                    project_stage_panel(ui, &mut workspace, &mut persist, &mut ai, focus);
                 }
                 WorkflowStage::Layout => {
                     layout_stage_panel(ui, &mut workspace, &mut workflow, &ai);
@@ -214,6 +207,9 @@ pub fn ui_shell_system(
                 }
                 WorkflowStage::Furnish => {
                     furnish_stage_panel(ui, &mut workspace, &mut persist, &mut ai);
+                }
+                WorkflowStage::Journey => {
+                    journey_stage_panel(ui, &mut journey, &workspace);
                 }
             }
         });
@@ -227,7 +223,7 @@ pub fn ui_shell_system(
                     ui.heading("Project");
                     ui.weak("Open a saved project or upload a floor-plan image to Analyze.");
                     ui.separator();
-                    ui.weak("Then switch to Layout to edit geometry and Accept.");
+                    ui.weak("Then switch to Layout to edit geometry.");
                 }
                 WorkflowStage::Layout => {
                     ui.heading("Inspector");
@@ -248,7 +244,7 @@ pub fn ui_shell_system(
                     }
                     ui.checkbox(&mut workflow.show_room_labels, "Room names on floor")
                         .on_hover_text(
-                            "Semi-transparent room names centered on each floor",
+                            "Room names centered on each floor with a soft outline",
                         );
                     ui.checkbox(&mut workspace.editor.wall_cutaway, "Wall cutaway (3D)")
                         .on_hover_text(
@@ -294,6 +290,43 @@ pub fn ui_shell_system(
                         ui.weak("No collision warnings.");
                     }
                 }
+                WorkflowStage::Journey => {
+                    ui.heading("Journey");
+                    ui.weak("Click the viewport to look around. Escape releases the mouse.");
+                    ui.separator();
+                    ui.label(format!(
+                        "Eye height: {:.0} cm",
+                        journey.height_cm()
+                    ));
+                    ui.label(format!(
+                        "Position: ({:.2}, {:.2})",
+                        journey.position.x, journey.position.z
+                    ));
+                    if let Some(room) = workspace
+                        .rooms
+                        .iter()
+                        .find(|r| {
+                            let hw = r.width * 0.5;
+                            let hd = r.depth * 0.5;
+                            journey.position.x >= r.origin_x - hw
+                                && journey.position.x <= r.origin_x + hw
+                                && journey.position.z >= r.origin_z - hd
+                                && journey.position.z <= r.origin_z + hd
+                        })
+                    {
+                        ui.label(format!("Room: {}", room.name));
+                    } else {
+                        ui.weak("Room: —");
+                    }
+                    if journey.looking {
+                        ui.colored_label(
+                            egui::Color32::from_rgb(100, 180, 120),
+                            "Looking (Esc to release)",
+                        );
+                    } else {
+                        ui.weak("Click viewport to look");
+                    }
+                }
             }
         });
 
@@ -304,9 +337,7 @@ pub fn ui_shell_system(
                     ui.label("Project: open saved · or Upload → Analyze · preview opens Layout");
                 }
                 WorkflowStage::Layout => {
-                    ui.label(
-                        "Layout: edit rooms · Accept layout to unlock Decorate and Furnish",
-                    );
+                    ui.label("Layout: edit rooms · then Decorate, Furnish, or Journey");
                 }
                 WorkflowStage::Decorate => {
                     ui.label(
@@ -316,6 +347,11 @@ pub fn ui_shell_system(
                 WorkflowStage::Furnish => {
                     ui.label(
                         "LMB: select/drag · Shift+LMB: multi · Esc: deselect · Q/E: rotate · Ctrl+Z/Y: undo/redo · V: 2D/3D",
+                    );
+                }
+                WorkflowStage::Journey => {
+                    ui.label(
+                        "WASD: walk · Shift: sprint · LMB: look · Esc: release look · walls & furniture block",
                     );
                 }
             }
@@ -347,7 +383,6 @@ fn project_stage_panel(
     workspace: &mut Workspace,
     persist: &mut PersistState,
     ai: &mut AiUiState,
-    workflow: &mut WorkflowState,
     camera_focus: [f32; 3],
 ) {
     ui.heading("Project");
@@ -421,7 +456,7 @@ fn project_stage_panel(
     }
 
     ui.separator();
-    floor_plan_import_panel(ui, workspace, persist, ai, workflow, camera_focus);
+    floor_plan_import_panel(ui, workspace, persist, ai, camera_focus);
 }
 
 fn floor_plan_import_panel(
@@ -429,7 +464,6 @@ fn floor_plan_import_panel(
     workspace: &mut Workspace,
     persist: &mut PersistState,
     ai: &mut AiUiState,
-    workflow: &mut WorkflowState,
     camera_focus: [f32; 3],
 ) {
     ui.heading("Floor plan");
@@ -490,7 +524,7 @@ fn floor_plan_import_panel(
                 .on_hover_text("Analyze and preview rooms on the Layout tab")
                 .clicked()
             {
-                start_floor_analyze(persist, ai, workflow);
+                start_floor_analyze(persist, ai);
             }
         });
     } else {
@@ -593,33 +627,18 @@ fn layout_stage_panel(
     }
 
     ui.separator();
-    if workflow.plan_accepted {
-        ui.colored_label(
-            egui::Color32::from_rgb(100, 180, 120),
-            "Layout accepted — Decorate & Furnish unlocked.",
-        );
-        ui.horizontal(|ui| {
-            if ui.button("Open Decorate").clicked() {
-                let _ = workflow.try_go_decorate(workspace);
-            }
-            if ui.button("Open Furnish").clicked() {
-                let _ = workflow.try_go_furnish(workspace);
-            }
-        });
-    } else {
-        ui.weak("Adjust rooms in the inspector, then accept to unlock Decorate.");
-        let can_accept = !workspace.rooms.is_empty();
-        if ui
-            .add_enabled(can_accept, egui::Button::new("Accept layout"))
-            .on_hover_text("Locks in the current rooms and unlocks Decorate / Furnish")
-            .clicked()
-        {
-            let _ = workflow.accept_layout(workspace);
+    ui.weak("Adjust rooms in the inspector, then continue to Decorate, Furnish, or Journey.");
+    ui.horizontal(|ui| {
+        if ui.button("Open Decorate").clicked() {
+            workflow.go_decorate(workspace);
         }
-        if !can_accept {
-            ui.weak("Need at least one room to accept.");
+        if ui.button("Open Furnish").clicked() {
+            workflow.go_furnish(workspace);
         }
-    }
+        if ui.button("Open Journey").clicked() {
+            workflow.go_journey(workspace);
+        }
+    });
 }
 
 fn decorate_stage_panel(ui: &mut Ui, workspace: &mut Workspace, workflow: &mut WorkflowState) {
@@ -877,6 +896,46 @@ fn begin_browser_texture_pick() {
     input.set_onchange(Some(onchange.as_ref().unchecked_ref()));
     onchange.forget();
     input.click();
+}
+
+fn journey_stage_panel(ui: &mut Ui, journey: &mut JourneyState, workspace: &Workspace) {
+    ui.heading("Journey");
+    ui.weak("Walk the project as a person. Walls and furniture block movement; doors are passable.");
+    ui.separator();
+
+    ui.label("Person height");
+    let mut height_cm = journey.height_cm();
+    if ui
+        .add(egui::Slider::new(&mut height_cm, 120.0..=200.0).suffix(" cm"))
+        .changed()
+    {
+        journey.set_height_cm(height_cm);
+    }
+    ui.weak("Camera eye height matches person height (default 160 cm).");
+
+    ui.separator();
+    ui.label("Controls");
+    ui.weak("WASD — walk");
+    ui.weak("Shift — sprint");
+    ui.weak("Click viewport — look");
+    ui.weak("Esc — release look");
+
+    ui.separator();
+    if ui
+        .button("Respawn")
+        .on_hover_text("Return to the center of the selected (or first) room")
+        .clicked()
+    {
+        journey.pending_respawn = true;
+    }
+    if let Some(room) = workspace
+        .selected_room()
+        .or_else(|| workspace.rooms.first())
+    {
+        ui.weak(format!("Spawn room: {}", room.name));
+    } else {
+        ui.weak("No rooms to spawn in.");
+    }
 }
 
 fn furnish_stage_panel(

@@ -331,6 +331,252 @@ pub fn ray_floor_hit(origin: Vec3, direction: Vec3) -> Option<Vec3> {
     Some(Vec3::new(p.x, 0.0, p.z))
 }
 
+/// Default horizontal radius for first-person walk collision (meters).
+pub const WALK_RADIUS_DEFAULT: f32 = 0.22;
+
+/// Furniture shorter than this does not block walking (rugs / mats).
+const WALK_FURNITURE_MIN_HEIGHT: f32 = 0.15;
+
+/// How far a door corridor extends past the wall on each side (meters).
+const DOOR_CORRIDOR_EXTENT: f32 = 0.85;
+
+fn circle_overlaps_aabb(center: Vec2, radius: f32, aabb: Aabb2) -> bool {
+    let qx = center.x.clamp(aabb.min.x, aabb.max.x);
+    let qy = center.y.clamp(aabb.min.y, aabb.max.y);
+    let dx = center.x - qx;
+    let dy = center.y - qy;
+    dx * dx + dy * dy < radius * radius
+}
+
+fn expand_aabb(aabb: Aabb2, pad: f32) -> Aabb2 {
+    Aabb2 {
+        min: Vec2::new(aabb.min.x - pad, aabb.min.y - pad),
+        max: Vec2::new(aabb.max.x + pad, aabb.max.y + pad),
+    }
+}
+
+fn door_gaps_on_wall(room: &Room, side: domain::WallSide) -> Vec<(f32, f32)> {
+    room.openings
+        .iter()
+        .filter(|o| o.kind == OpeningKind::Door && o.wall == side)
+        .map(|o| (o.offset, o.offset + o.width))
+        .collect()
+}
+
+fn emit_wall_segments(
+    out: &mut Vec<Aabb2>,
+    along0: f32,
+    along1: f32,
+    gaps: &[(f32, f32)],
+    make: &dyn Fn(f32, f32) -> Aabb2,
+) {
+    let mut cuts: Vec<(f32, f32)> = gaps
+        .iter()
+        .copied()
+        .filter(|(a, b)| *b > *a + 1e-4)
+        .collect();
+    cuts.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+    let mut merged: Vec<(f32, f32)> = Vec::new();
+    for (a, b) in cuts {
+        if let Some((_, end)) = merged.last_mut() {
+            if a <= *end + 1e-4 {
+                *end = (*end).max(b);
+                continue;
+            }
+        }
+        merged.push((a, b));
+    }
+
+    let mut cursor = along0;
+    for (ga, gb) in merged {
+        let ga = ga.clamp(along0, along1);
+        let gb = gb.clamp(along0, along1);
+        if ga > cursor + 1e-4 {
+            out.push(make(cursor, ga));
+        }
+        cursor = cursor.max(gb);
+    }
+    if along1 > cursor + 1e-4 {
+        out.push(make(cursor, along1));
+    }
+}
+
+/// Solid wall slabs for a room with door openings punched out.
+pub fn wall_solid_aabbs(room: &Room) -> Vec<Aabb2> {
+    let t = room.wall_thickness.max(0.05);
+    let ox = room.origin_x;
+    let oz = room.origin_z;
+    let hw = room.width * 0.5;
+    let hd = room.depth * 0.5;
+    let x0 = ox - hw;
+    let z0 = oz - hd;
+    let mut out = Vec::new();
+
+    let south_gaps = door_gaps_on_wall(room, domain::WallSide::South);
+    emit_wall_segments(&mut out, 0.0, room.width, &south_gaps, &|a, b| Aabb2 {
+        min: Vec2::new(x0 + a, oz - hd),
+        max: Vec2::new(x0 + b, oz - hd + t),
+    });
+
+    let north_gaps = door_gaps_on_wall(room, domain::WallSide::North);
+    emit_wall_segments(&mut out, 0.0, room.width, &north_gaps, &|a, b| Aabb2 {
+        min: Vec2::new(x0 + a, oz + hd - t),
+        max: Vec2::new(x0 + b, oz + hd),
+    });
+
+    let west_gaps = door_gaps_on_wall(room, domain::WallSide::West);
+    emit_wall_segments(&mut out, 0.0, room.depth, &west_gaps, &|a, b| Aabb2 {
+        min: Vec2::new(ox - hw, z0 + a),
+        max: Vec2::new(ox - hw + t, z0 + b),
+    });
+
+    let east_gaps = door_gaps_on_wall(room, domain::WallSide::East);
+    emit_wall_segments(&mut out, 0.0, room.depth, &east_gaps, &|a, b| Aabb2 {
+        min: Vec2::new(ox + hw - t, z0 + a),
+        max: Vec2::new(ox + hw, z0 + b),
+    });
+
+    out
+}
+
+/// Door passage volumes that cut through the wall and extend into/out of the room.
+pub fn door_portal_aabb(room: &Room) -> Vec<Aabb2> {
+    let mut out = Vec::new();
+    let t = room.wall_thickness.max(0.05);
+    let into = DOOR_CORRIDOR_EXTENT;
+
+    for opening in room.openings.iter().filter(|o| o.kind == OpeningKind::Door) {
+        let along0 = opening.offset;
+        let along1 = opening.offset + opening.width;
+        match opening.wall {
+            domain::WallSide::South => {
+                let z_outer = room.origin_z - room.depth * 0.5;
+                let x0 = room.origin_x - room.width * 0.5 + along0;
+                let x1 = room.origin_x - room.width * 0.5 + along1;
+                out.push(Aabb2 {
+                    min: Vec2::new(x0.min(x1), z_outer - into),
+                    max: Vec2::new(x0.max(x1), z_outer + t + into),
+                });
+            }
+            domain::WallSide::North => {
+                let z_outer = room.origin_z + room.depth * 0.5;
+                let x0 = room.origin_x - room.width * 0.5 + along0;
+                let x1 = room.origin_x - room.width * 0.5 + along1;
+                out.push(Aabb2 {
+                    min: Vec2::new(x0.min(x1), z_outer - t - into),
+                    max: Vec2::new(x0.max(x1), z_outer + into),
+                });
+            }
+            domain::WallSide::West => {
+                let x_outer = room.origin_x - room.width * 0.5;
+                let z0 = room.origin_z - room.depth * 0.5 + along0;
+                let z1 = room.origin_z - room.depth * 0.5 + along1;
+                out.push(Aabb2 {
+                    min: Vec2::new(x_outer - into, z0.min(z1)),
+                    max: Vec2::new(x_outer + t + into, z0.max(z1)),
+                });
+            }
+            domain::WallSide::East => {
+                let x_outer = room.origin_x + room.width * 0.5;
+                let z0 = room.origin_z - room.depth * 0.5 + along0;
+                let z1 = room.origin_z - room.depth * 0.5 + along1;
+                out.push(Aabb2 {
+                    min: Vec2::new(x_outer - t - into, z0.min(z1)),
+                    max: Vec2::new(x_outer + into, z0.max(z1)),
+                });
+            }
+        }
+    }
+    out
+}
+
+fn in_door_corridor(point: Vec2, radius: f32, rooms: &[Room]) -> bool {
+    for room in rooms {
+        for portal in door_portal_aabb(room) {
+            // Widen slightly so the walker radius can enter the corridor.
+            if expand_aabb(portal, radius * 0.5).contains_point(point) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn wall_solids_block(point: Vec2, radius: f32, rooms: &[Room]) -> bool {
+    for room in rooms {
+        for solid in wall_solid_aabbs(room) {
+            if circle_overlaps_aabb(point, radius, solid) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// True when a walk position is inside the layout and not inside a solid wall.
+pub fn walkable_contains(point: Vec2, radius: f32, rooms: &[Room]) -> bool {
+    // Door corridors always allow passage (overrides opposing room wall solids).
+    if in_door_corridor(point, radius, rooms) {
+        return true;
+    }
+    if wall_solids_block(point, radius, rooms) {
+        return false;
+    }
+    for room in rooms {
+        if expand_aabb(room_outer_aabb(room), 0.02).contains_point(point) {
+            return true;
+        }
+    }
+    false
+}
+
+/// True when the walker circle overlaps a blocking furniture footprint.
+pub fn furniture_blocks(point: Vec2, radius: f32, furniture: &[FurnitureInstance]) -> bool {
+    for item in furniture {
+        if item.dimensions.y < WALK_FURNITURE_MIN_HEIGHT {
+            continue;
+        }
+        if circle_overlaps_aabb(point, radius, furniture_floor_aabb(item)) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Walk position is free of walls (outside walkable) and furniture.
+pub fn is_walk_position_allowed(
+    point: Vec2,
+    radius: f32,
+    rooms: &[Room],
+    furniture: &[FurnitureInstance],
+) -> bool {
+    // Furniture still blocks even in door corridors (clear the doorway).
+    if furniture_blocks(point, radius, furniture) {
+        return false;
+    }
+    walkable_contains(point, radius, rooms)
+}
+
+/// Move with axis separation so the walker slides along walls and furniture.
+pub fn resolve_walk_move(
+    from: Vec2,
+    delta: Vec2,
+    radius: f32,
+    rooms: &[Room],
+    furniture: &[FurnitureInstance],
+) -> Vec2 {
+    let mut pos = from;
+    let next_x = Vec2::new(from.x + delta.x, from.y);
+    if is_walk_position_allowed(next_x, radius, rooms, furniture) {
+        pos = next_x;
+    }
+    let next_z = Vec2::new(pos.x, pos.y + delta.y);
+    if is_walk_position_allowed(next_z, radius, rooms, furniture) {
+        pos = next_z;
+    }
+    pos
+}
+
 /// Kind of clearance measurement drawn while dragging furniture.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GuideKind {
@@ -607,5 +853,109 @@ mod tests {
             "expected 1.0 m furniture gap, got {:?}",
             furniture
         );
+    }
+
+    #[test]
+    fn walk_center_allowed_furniture_blocks() {
+        let room = room();
+        let center = Vec2::new(room.origin_x, room.origin_z);
+        let r = WALK_RADIUS_DEFAULT;
+        assert!(walkable_contains(center, r, std::slice::from_ref(&room)));
+        assert!(is_walk_position_allowed(center, r, std::slice::from_ref(&room), &[]));
+
+        let sofa = FurnitureInstance::new(
+            "sofa".into(),
+            room.id,
+            Vec3::new(1.5, 0.8, 1.0),
+            Vec3::new(room.origin_x, 0.0, room.origin_z),
+        );
+        assert!(furniture_blocks(center, r, std::slice::from_ref(&sofa)));
+        assert!(!is_walk_position_allowed(
+            center,
+            r,
+            std::slice::from_ref(&room),
+            std::slice::from_ref(&sofa)
+        ));
+    }
+
+    #[test]
+    fn walk_door_portal_allows_wall_crossing() {
+        let mut room = room();
+        room.openings
+            .push(Opening::door(WallSide::South, 2.05, 0.9, 2.1));
+        let portals = door_portal_aabb(&room);
+        assert_eq!(portals.len(), 1);
+
+        let door_mid_x = room.origin_x - room.width * 0.5 + 2.05 + 0.45;
+        let wall_mid_z = room.origin_z - room.depth * 0.5 + room.wall_thickness * 0.5;
+        let p = Vec2::new(door_mid_x, wall_mid_z);
+        assert!(
+            walkable_contains(p, WALK_RADIUS_DEFAULT, std::slice::from_ref(&room)),
+            "door corridor should be walkable"
+        );
+
+        // Just inside, near the door opening — must not be blocked by the wall slab.
+        let near_door_inside = Vec2::new(
+            door_mid_x,
+            room.origin_z - room.depth * 0.5 + room.wall_thickness + 0.05,
+        );
+        assert!(
+            walkable_contains(
+                near_door_inside,
+                WALK_RADIUS_DEFAULT,
+                std::slice::from_ref(&room)
+            ),
+            "approach to door from inside should be walkable"
+        );
+
+        // Outside south wall beyond the corridor apron — blocked.
+        let outside = Vec2::new(door_mid_x, room.origin_z - room.depth * 0.5 - 1.5);
+        assert!(!walkable_contains(
+            outside,
+            WALK_RADIUS_DEFAULT,
+            std::slice::from_ref(&room)
+        ));
+
+        // Solid wall beside the door still blocks.
+        let beside_door = Vec2::new(
+            room.origin_x - room.width * 0.5 + 0.2,
+            room.origin_z - room.depth * 0.5 + room.wall_thickness * 0.5,
+        );
+        assert!(!walkable_contains(
+            beside_door,
+            WALK_RADIUS_DEFAULT,
+            std::slice::from_ref(&room)
+        ));
+    }
+
+    #[test]
+    fn walk_resolve_slides_on_furniture() {
+        let room = room();
+        let sofa = FurnitureInstance::new(
+            "sofa".into(),
+            room.id,
+            Vec3::new(1.5, 0.8, 1.0),
+            Vec3::new(room.origin_x, 0.0, room.origin_z),
+        );
+        let from = Vec2::new(room.origin_x - 1.2, room.origin_z);
+        let delta = Vec2::new(1.5, 0.0); // toward sofa center
+        let r = WALK_RADIUS_DEFAULT;
+        let next = resolve_walk_move(
+            from,
+            delta,
+            r,
+            std::slice::from_ref(&room),
+            std::slice::from_ref(&sofa),
+        );
+        assert!(
+            next.x < from.x + delta.x - 0.05,
+            "X move should be blocked by sofa, got {next:?}"
+        );
+        assert!(is_walk_position_allowed(
+            next,
+            r,
+            std::slice::from_ref(&room),
+            std::slice::from_ref(&sofa)
+        ));
     }
 }

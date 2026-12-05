@@ -3,6 +3,7 @@ mod blueprint_overlay;
 mod camera;
 mod furnish_guides;
 mod furniture_render;
+mod journey;
 mod measurement_draw;
 mod mesh_convert;
 mod picking;
@@ -27,14 +28,17 @@ use furniture_render::{
     setup_furniture_materials, sync_furniture_materials, sync_furniture_meshes,
     sync_furniture_transforms,
 };
+use journey::{
+    JourneyState, journey_camera, journey_stage_active, journey_stage_inactive, sync_journey_mode,
+};
 use picking::{
     DragSession, NudgeGuideSession, draw_selection_gizmos, handle_editor_shortcuts,
     handle_pick_and_drag,
 };
 use project_io::{PersistState, autosave_system, load_autosave_on_startup};
 use room_render::{
-    setup_room_materials, sync_blueprint_presentation, sync_ceiling_visibility, sync_room_geometry,
-    sync_surface_materials, sync_wall_cutaway,
+    setup_room_materials, sync_blueprint_presentation, sync_ceiling_visibility, sync_door_leaf_open,
+    sync_room_geometry, sync_surface_materials, sync_wall_cutaway,
 };
 use scene_setup::setup_scene;
 use surface_materials::CLEAR_COLOR_NORMAL;
@@ -64,6 +68,7 @@ fn main() {
         .init_resource::<NudgeGuideSession>()
         .init_resource::<PersistState>()
         .init_resource::<WorkflowState>()
+        .init_resource::<JourneyState>()
         .insert_resource(AiUiState::new())
         .insert_resource(ClearColor(CLEAR_COLOR_NORMAL))
         .insert_resource(GlobalAmbientLight {
@@ -83,25 +88,36 @@ fn main() {
         .add_systems(
             Update,
             (
-                handle_editor_shortcuts
-                    .run_if(not(bevy_egui::input::egui_wants_any_keyboard_input)),
-                handle_pick_and_drag.run_if(not(egui_wants_any_pointer_input)),
-                sync_room_geometry,
-                sync_surface_materials,
-                sync_blueprint_presentation,
-                sync_ceiling_visibility,
-                sync_wall_cutaway,
-                sync_furniture_meshes,
-                sync_furniture_materials,
-                sync_furniture_transforms,
-                sync_view_mode,
-                fit_camera_to_layout,
-                orbit_camera.run_if(not(egui_wants_any_pointer_input)),
-                draw_blueprint_overlay,
-                draw_selection_gizmos,
-                draw_furnish_measurement_guides,
-                autosave_system,
-                ai_poll_system,
+                (
+                    handle_editor_shortcuts
+                        .run_if(not(bevy_egui::input::egui_wants_any_keyboard_input)),
+                    handle_pick_and_drag.run_if(not(egui_wants_any_pointer_input)),
+                    sync_room_geometry,
+                    sync_surface_materials,
+                    sync_blueprint_presentation,
+                    sync_ceiling_visibility,
+                    sync_door_leaf_open,
+                    sync_wall_cutaway,
+                    sync_furniture_meshes,
+                    sync_furniture_materials,
+                )
+                    .chain(),
+                (
+                    sync_furniture_transforms,
+                    sync_view_mode,
+                    fit_camera_to_layout.run_if(journey_stage_inactive),
+                    sync_journey_mode,
+                    journey_camera.run_if(journey_stage_active),
+                    orbit_camera
+                        .run_if(journey_stage_inactive)
+                        .run_if(not(egui_wants_any_pointer_input)),
+                    draw_blueprint_overlay,
+                    draw_selection_gizmos,
+                    draw_furnish_measurement_guides,
+                    autosave_system,
+                    ai_poll_system,
+                )
+                    .chain(),
             )
                 .chain(),
         )

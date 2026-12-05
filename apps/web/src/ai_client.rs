@@ -830,11 +830,7 @@ pub fn upload_floor_plan(
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub fn start_floor_analyze(
-    persist: &PersistState,
-    ai: &mut AiUiState,
-    workflow: &mut WorkflowState,
-) {
+pub fn start_floor_analyze(persist: &PersistState, ai: &mut AiUiState) {
     let Some(id) = ai.floor_plan_id.clone() else {
         ai.status_line = "Upload a floor plan first".into();
         return;
@@ -843,7 +839,6 @@ pub fn start_floor_analyze(
     match ureq::post(&url).call() {
         Ok(resp) => match resp.into_json::<AnalyzeStartedDto>() {
             Ok(started) => {
-                workflow.reset_acceptance();
                 ai.provider = started.provider.clone();
                 ai.floor_job_id = Some(started.job_id);
                 ai.set_busy(format!(
@@ -862,17 +857,12 @@ pub fn start_floor_analyze(
 }
 
 #[cfg(target_arch = "wasm32")]
-pub fn start_floor_analyze(
-    persist: &PersistState,
-    ai: &mut AiUiState,
-    workflow: &mut WorkflowState,
-) {
+pub fn start_floor_analyze(persist: &PersistState, ai: &mut AiUiState) {
     let Some(id) = ai.floor_plan_id.clone() else {
         ai.status_line = "Upload a floor plan first".into();
         return;
     };
     let url = format!("{}/api/floor-plans/{id}/analyze", api_base(persist));
-    workflow.reset_acceptance();
     ai.set_busy("Analyze started — contacting server…");
     spawn_local(async move {
         match fetch_text("POST", &url, None, None).await {
@@ -1142,7 +1132,7 @@ pub fn poll_jobs(
     }
 }
 
-/// Map the pending AI proposal into the live workspace as a Layout preview (not yet accepted).
+/// Map the pending AI proposal into the live workspace as a Layout preview.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn preview_floor_plan(
     workspace: &mut Workspace,
@@ -1204,7 +1194,7 @@ pub fn preview_floor_plan(
         ""
     };
     ai.set_ok(format!(
-        "Preview: {count} room(s), {wall_n} wall solid(s) from [{source}] — review Layout, then Accept.{mock_note}{furniture_note}"
+        "Preview: {count} room(s), {wall_n} wall solid(s) from [{source}] — review in Layout.{mock_note}{furniture_note}"
     ));
 }
 
@@ -1248,7 +1238,7 @@ pub fn preview_floor_plan(
         ""
     };
     ai.set_ok(format!(
-        "Preview: {count} room(s), {wall_n} wall solid(s) from [{source}] — review Layout, then Accept.{mock_note}{furniture_note}"
+        "Preview: {count} room(s), {wall_n} wall solid(s) from [{source}] — review in Layout.{mock_note}{furniture_note}"
     ));
 }
 
