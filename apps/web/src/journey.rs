@@ -4,7 +4,7 @@ use bevy::input::mouse::AccumulatedMouseMotion;
 use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 use bevy_egui::EguiContexts;
-use collision::{WALK_RADIUS_DEFAULT, WalkWall, resolve_walk_move};
+use collision::{WALK_RADIUS_DEFAULT, resolve_walk_move};
 use editor::ViewMode;
 use glam::Vec2;
 use std::f32::consts::PI;
@@ -275,23 +275,7 @@ pub fn journey_camera(
             let from = Vec2::new(journey.position.x, journey.position.z);
             // When plan solids are shown, collide against those centerlines — not every
             // room rectangle (open-plan sides would otherwise become invisible walls).
-            let plan_walls: Option<Vec<WalkWall>> = workspace.plan_solids.as_ref().and_then(|g| {
-                if g.walls.is_empty() {
-                    None
-                } else {
-                    Some(
-                        g.walls
-                            .iter()
-                            .map(|w| WalkWall {
-                                start: w.start,
-                                end: w.end,
-                                thickness: w.thickness,
-                                openings: w.openings.clone(),
-                            })
-                            .collect(),
-                    )
-                }
-            });
+            let plan_walls = workspace.walk_walls();
             let next = resolve_walk_move(
                 from,
                 delta,

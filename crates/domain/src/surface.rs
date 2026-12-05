@@ -102,12 +102,12 @@ pub struct RoomFinishes {
 impl Default for RoomFinishes {
     fn default() -> Self {
         Self {
-            floor: SurfaceFinish::solid([0.72, 0.64, 0.52]).with_preset("wood"),
-            ceiling: SurfaceFinish::solid([0.96, 0.96, 0.97]).with_preset("paint"),
-            north: SurfaceFinish::solid([0.92, 0.92, 0.94]).with_preset("paint"),
-            south: SurfaceFinish::solid([0.92, 0.92, 0.94]).with_preset("paint"),
-            east: SurfaceFinish::solid([0.92, 0.92, 0.94]).with_preset("paint"),
-            west: SurfaceFinish::solid([0.92, 0.92, 0.94]).with_preset("paint"),
+            floor: SurfaceFinish::solid([0.92, 0.92, 0.94]).with_preset("paint"),
+            ceiling: SurfaceFinish::solid([0.96, 0.96, 0.97]),
+            north: SurfaceFinish::solid([0.92, 0.92, 0.94]),
+            south: SurfaceFinish::solid([0.92, 0.92, 0.94]),
+            east: SurfaceFinish::solid([0.92, 0.92, 0.94]),
+            west: SurfaceFinish::solid([0.92, 0.92, 0.94]),
         }
     }
 }

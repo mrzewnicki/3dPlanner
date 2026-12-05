@@ -9,6 +9,94 @@ use crate::snapshot::{
 };
 
 const DIM_OFFSET_M: f32 = 0.35;
+const DIM_INSET_M: f32 = 0.22;
+const NEIGHBOR_PROXIMITY_M: f32 = 0.6;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DimSide {
+    SouthOutside,
+    NorthOutside,
+    SouthInset,
+    WestOutside,
+    EastOutside,
+    WestInset,
+}
+
+fn compute_print_room_dim_sides(
+    room: &PrintRoom,
+    room_idx: usize,
+    all_rooms: &[PrintRoom],
+) -> (f32, DimSide, f32, DimSide) {
+    let rx0 = room.origin_x - room.width * 0.5;
+    let rx1 = room.origin_x + room.width * 0.5;
+    let rz0 = room.origin_z - room.depth * 0.5;
+    let rz1 = room.origin_z + room.depth * 0.5;
+
+    let mut south_blocked = false;
+    let mut north_blocked = false;
+    let mut west_blocked = false;
+    let mut east_blocked = false;
+
+    for (idx, other) in all_rooms.iter().enumerate() {
+        if idx == room_idx {
+            continue;
+        }
+        let ox0 = other.origin_x - other.width * 0.5;
+        let ox1 = other.origin_x + other.width * 0.5;
+        let oz0 = other.origin_z - other.depth * 0.5;
+        let oz1 = other.origin_z + other.depth * 0.5;
+
+        let overlaps_x = ox1.min(rx1) - ox0.max(rx0) > 0.05;
+        if overlaps_x {
+            if other.origin_z < room.origin_z
+                && ((oz1 - rz0).abs() <= NEIGHBOR_PROXIMITY_M
+                    || (oz0 < rz0 + 0.05 && oz1 >= rz0 - NEIGHBOR_PROXIMITY_M))
+            {
+                south_blocked = true;
+            }
+            if other.origin_z > room.origin_z
+                && ((oz0 - rz1).abs() <= NEIGHBOR_PROXIMITY_M
+                    || (oz1 > rz1 - 0.05 && oz0 <= rz1 + NEIGHBOR_PROXIMITY_M))
+            {
+                north_blocked = true;
+            }
+        }
+
+        let overlaps_z = oz1.min(rz1) - oz0.max(rz0) > 0.05;
+        if overlaps_z {
+            if other.origin_x < room.origin_x
+                && ((ox1 - rx0).abs() <= NEIGHBOR_PROXIMITY_M
+                    || (ox0 < rx0 + 0.05 && ox1 >= rx0 - NEIGHBOR_PROXIMITY_M))
+            {
+                west_blocked = true;
+            }
+            if other.origin_x > room.origin_x
+                && ((ox0 - rx1).abs() <= NEIGHBOR_PROXIMITY_M
+                    || (ox1 > rx1 - 0.05 && ox0 <= rx1 + NEIGHBOR_PROXIMITY_M))
+            {
+                east_blocked = true;
+            }
+        }
+    }
+
+    let (width_z, width_side) = if !south_blocked {
+        (rz0 - DIM_OFFSET_M, DimSide::SouthOutside)
+    } else if !north_blocked {
+        (rz1 + DIM_OFFSET_M, DimSide::NorthOutside)
+    } else {
+        (rz0 + DIM_INSET_M, DimSide::SouthInset)
+    };
+
+    let (depth_x, depth_side) = if !west_blocked {
+        (rx0 - DIM_OFFSET_M, DimSide::WestOutside)
+    } else if !east_blocked {
+        (rx1 + DIM_OFFSET_M, DimSide::EastOutside)
+    } else {
+        (rx0 + DIM_INSET_M, DimSide::WestInset)
+    };
+
+    (width_z, width_side, depth_x, depth_side)
+}
 
 pub(crate) fn draw_vector_plan(
     content: &mut Content,
@@ -23,12 +111,12 @@ pub(crate) fn draw_vector_plan(
         fill_room(content, layout, room);
     }
 
-    content.set_stroke_rgb(0.12, 0.18, 0.28);
-    content.set_line_width(1.25);
+    let has_plan_walls = !snapshot.plan_walls.is_empty();
     for room in &snapshot.rooms {
-        stroke_room_walls(content, layout, room);
+        stroke_room_walls(content, layout, room, has_plan_walls);
     }
 
+    content.set_stroke_rgb(0.12, 0.18, 0.28);
     content.set_line_width(1.0);
     for wall in &snapshot.plan_walls {
         stroke_plan_wall(content, layout, wall);
@@ -47,8 +135,8 @@ pub(crate) fn draw_vector_plan(
     content.set_fill_rgb(0.10, 0.12, 0.18);
     content.set_stroke_rgb(0.35, 0.40, 0.48);
     content.set_line_width(0.5);
-    for room in &snapshot.rooms {
-        draw_room_dims(content, layout, room, font);
+    for (idx, room) in snapshot.rooms.iter().enumerate() {
+        draw_room_dims(content, layout, room, idx, &snapshot.rooms, font);
         draw_room_name(content, layout, room, font);
     }
 
@@ -104,7 +192,19 @@ fn fill_room(content: &mut Content, layout: &PageLayout, room: &PrintRoom) {
     content.fill_nonzero();
 }
 
-fn stroke_room_walls(content: &mut Content, layout: &PageLayout, room: &PrintRoom) {
+fn stroke_room_walls(
+    content: &mut Content,
+    layout: &PageLayout,
+    room: &PrintRoom,
+    has_plan_walls: bool,
+) {
+    if has_plan_walls {
+        content.set_stroke_rgb(0.68, 0.72, 0.78);
+        content.set_line_width(0.35);
+    } else {
+        content.set_stroke_rgb(0.12, 0.18, 0.28);
+        content.set_line_width(1.25);
+    }
     let hw = room.width * 0.5;
     let hd = room.depth * 0.5;
     let ox = room.origin_x;
@@ -240,25 +340,43 @@ fn fill_stroke_footprint(content: &mut Content, layout: &PageLayout, foot: Print
     content.fill_nonzero_and_stroke();
 }
 
-fn draw_room_dims(content: &mut Content, layout: &PageLayout, room: &PrintRoom, font: Name) {
+fn draw_room_dims(
+    content: &mut Content,
+    layout: &PageLayout,
+    room: &PrintRoom,
+    room_idx: usize,
+    all_rooms: &[PrintRoom],
+    font: Name,
+) {
     let hw = room.width * 0.5;
     let hd = room.depth * 0.5;
     let ox = room.origin_x;
     let oz = room.origin_z;
 
-    // Width (south)
-    let z = oz - hd - DIM_OFFSET_M;
-    line_world(content, layout, ox - hw, z, ox + hw, z);
-    let label = format_cm(room.width);
-    let (tx, ty) = world_to_page(layout, ox, z);
-    show_text_at(content, font, 7.0, tx - 12.0, ty - 10.0, &label);
+    let (width_z, width_side, depth_x, depth_side) =
+        compute_print_room_dim_sides(room, room_idx, all_rooms);
 
-    // Depth (west)
-    let x = ox - hw - DIM_OFFSET_M;
-    line_world(content, layout, x, oz - hd, x, oz + hd);
+    // Width (along X)
+    line_world(content, layout, ox - hw, width_z, ox + hw, width_z);
+    let label = format_cm(room.width);
+    let (tx, ty) = world_to_page(layout, ox, width_z);
+    let wy_off = match width_side {
+        DimSide::SouthOutside => -10.0,
+        DimSide::NorthOutside | DimSide::SouthInset => 4.0,
+        _ => -10.0,
+    };
+    show_text_at(content, font, 7.0, tx - 12.0, ty + wy_off, &label);
+
+    // Depth (along Z)
+    line_world(content, layout, depth_x, oz - hd, depth_x, oz + hd);
     let label = format_cm(room.depth);
-    let (tx, ty) = world_to_page(layout, x, oz);
-    show_text_at(content, font, 7.0, tx - 28.0, ty - 3.0, &label);
+    let (tx, ty) = world_to_page(layout, depth_x, oz);
+    let dx_off = match depth_side {
+        DimSide::WestOutside => -28.0,
+        DimSide::EastOutside | DimSide::WestInset => 4.0,
+        _ => -28.0,
+    };
+    show_text_at(content, font, 7.0, tx + dx_off, ty - 3.0, &label);
 }
 
 fn draw_room_name(content: &mut Content, layout: &PageLayout, room: &PrintRoom, font: Name) {
@@ -373,4 +491,53 @@ pub(crate) fn paper_label(paper: PaperSize) -> &'static str {
 #[allow(dead_code)]
 pub(crate) fn opening_end(o: &PrintOpening) -> f32 {
     o.offset + o.width
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn make_room(name: &str, ox: f32, oz: f32, w: f32, d: f32) -> PrintRoom {
+        PrintRoom {
+            name: name.into(),
+            origin_x: ox,
+            origin_z: oz,
+            width: w,
+            depth: d,
+            wall_thickness: 0.15,
+            openings: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn smart_room_dim_placement_avoids_neighbors() {
+        // South room (idx 0): z in [-4, 0]
+        // Middle room (idx 1): z in [0, 4]
+        // North room (idx 2): z in [4, 8]
+        // East room of Middle (idx 3): x in [4, 8], z in [0, 4]
+        let rooms = vec![
+            make_room("South", 2.0, -2.0, 4.0, 4.0),
+            make_room("Middle", 2.0, 2.0, 4.0, 4.0),
+            make_room("North", 2.0, 6.0, 4.0, 4.0),
+            make_room("East", 6.0, 2.0, 4.0, 4.0),
+        ];
+
+        // South has no neighbor on S or W -> SouthOutside & WestOutside
+        let (_, w_side0, _, d_side0) = compute_print_room_dim_sides(&rooms[0], 0, &rooms);
+        assert_eq!(w_side0, DimSide::SouthOutside);
+        assert_eq!(d_side0, DimSide::WestOutside);
+
+        // Middle is sandwiched between South and North -> SouthInset
+        let (_, w_side1, _, d_side1) = compute_print_room_dim_sides(&rooms[1], 1, &rooms);
+        assert_eq!(w_side1, DimSide::SouthInset);
+        assert_eq!(d_side1, DimSide::WestOutside);
+
+        // North has neighbor on S, free on N -> NorthOutside
+        let (_, w_side2, _, _) = compute_print_room_dim_sides(&rooms[2], 2, &rooms);
+        assert_eq!(w_side2, DimSide::NorthOutside);
+
+        // East has neighbor on W (Middle), free on E -> EastOutside
+        let (_, _, _, d_side3) = compute_print_room_dim_sides(&rooms[3], 3, &rooms);
+        assert_eq!(d_side3, DimSide::EastOutside);
+    }
 }

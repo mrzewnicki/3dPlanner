@@ -579,7 +579,7 @@ pub fn synthesize_geometry_from_rooms_and_nibs(
         let z0 = room.origin_z;
         let x1 = room.origin_x + room.width;
         let z1 = room.origin_z + room.depth;
-        let h = room.height;
+        let _h = room.height;
         let is_open = is_open_zone_room(&room.name);
 
         let sides = [

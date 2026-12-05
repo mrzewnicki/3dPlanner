@@ -113,8 +113,8 @@ pub fn setup_room_materials(
         ..default()
     });
     let default_floor = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.72, 0.64, 0.52),
-        perceptual_roughness: 0.88,
+        base_color: Color::srgb(0.92, 0.92, 0.94),
+        perceptual_roughness: 0.78,
         metallic: 0.0,
         reflectance: 0.2,
         cull_mode: None,

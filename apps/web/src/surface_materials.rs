@@ -277,8 +277,8 @@ pub fn write_shared_room_material(
             ..default()
         },
         (false, SharedRoomMaterialKind::DefaultFloor) => StandardMaterial {
-            base_color: Color::srgb(0.72, 0.64, 0.52),
-            perceptual_roughness: 0.88,
+            base_color: Color::srgb(0.92, 0.92, 0.94),
+            perceptual_roughness: 0.78,
             metallic: 0.0,
             reflectance: 0.2,
             cull_mode: None,

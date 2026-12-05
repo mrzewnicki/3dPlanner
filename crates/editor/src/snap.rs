@@ -8,6 +8,9 @@ pub struct SnapSettings {
     pub wall_snap: bool,
     /// Max distance (m) to pull toward a wall face.
     pub wall_snap_distance: f32,
+    /// Snap to mathematical room boundaries (open-space zone edges).
+    #[serde(default = "default_true")]
+    pub room_boundary_snap: bool,
     /// Align edges to nearby furniture footprints.
     #[serde(default = "default_true")]
     pub furniture_align: bool,
@@ -17,6 +20,12 @@ pub struct SnapSettings {
     /// Show translucent distance guides while dragging furniture.
     #[serde(default = "default_true")]
     pub show_guides: bool,
+    /// Show dashed distance guides to mathematical room boundaries.
+    #[serde(default = "default_true")]
+    pub show_room_boundary_guides: bool,
+    /// Show collinear alignment guides between furniture edges.
+    #[serde(default = "default_true")]
+    pub show_alignment_guides: bool,
 }
 
 fn default_true() -> bool {
@@ -34,9 +43,12 @@ impl Default for SnapSettings {
             grid_size: 0.05,
             wall_snap: true,
             wall_snap_distance: 0.05,
+            room_boundary_snap: true,
             furniture_align: true,
             furniture_align_distance: 0.05,
             show_guides: true,
+            show_room_boundary_guides: true,
+            show_alignment_guides: true,
         }
     }
 }

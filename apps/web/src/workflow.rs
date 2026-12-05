@@ -27,6 +27,8 @@ pub struct WorkflowState {
     pub blueprint: bool,
     /// Room names drawn on each floor with a soft outline (inactive during Journey).
     pub show_room_labels: bool,
+    /// Room dimension lines drawn around each room (inactive during Journey).
+    pub show_room_dimensions: bool,
     /// Furnish: furniture library dialog visibility.
     pub library_dialog_open: bool,
     /// Furnish: free-text filter for the furniture library dialog.
@@ -44,6 +46,7 @@ impl Default for WorkflowState {
             show_ceilings: false,
             blueprint: false,
             show_room_labels: false,
+            show_room_dimensions: false,
             library_dialog_open: false,
             library_search: String::new(),
             library_filter_category: None,
@@ -60,6 +63,11 @@ impl WorkflowState {
     /// Floor name labels are available in every stage except Journey.
     pub fn room_labels_active(&self) -> bool {
         self.stage != WorkflowStage::Journey && self.show_room_labels
+    }
+
+    /// Room dimension lines are available in every stage except Journey (either toggled or in Blueprint).
+    pub fn room_dimensions_active(&self) -> bool {
+        self.stage != WorkflowStage::Journey && (self.show_room_dimensions || self.blueprint)
     }
 
     fn set_stage(&mut self, stage: WorkflowStage, workspace: &mut Workspace) {

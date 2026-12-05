@@ -480,6 +480,7 @@ pub fn draw_selection_gizmos(
     mut gizmos: Gizmos<SelectionOutlineGizmos>,
     mut furniture_gizmos: Gizmos<FurnitureSelectionGizmos>,
     workspace: Res<Workspace>,
+    workflow: Res<WorkflowState>,
 ) {
     // Outward pad keeps the wire clear of mesh surfaces even with depth bias.
     const PAD: f32 = 0.06;
@@ -513,7 +514,7 @@ pub fn draw_selection_gizmos(
     // Furniture selection owns the highlight — don't also draw room/surface outlines.
     let furniture_selected =
         workspace.editor.selected_furniture.is_some() || !workspace.editor.selection.is_empty();
-    if furniture_selected {
+    if furniture_selected || workflow.stage == WorkflowStage::Furnish {
         return;
     }
 

@@ -2,11 +2,12 @@
 
 use bevy::prelude::*;
 use bevy_egui::egui;
-use collision::{GuideKind, GuideSegment, measurement_guides};
+use collision::{GuideKind, GuideSegment, measurement_guides_with_context};
 use domain::{EntityId, LengthUnit};
 
 use crate::measurement_draw::{
-    GUIDE_FURNITURE, GUIDE_SNAPPED, GUIDE_WALL, dimension_line, format_len, world_to_egui,
+    GUIDE_ALIGNMENT, GUIDE_FURNITURE, GUIDE_ROOM_BOUNDARY, GUIDE_SNAPPED, GUIDE_WALL,
+    alignment_guide_line, dashed_dimension_line, dimension_line, format_len, world_to_egui,
 };
 use crate::picking::{DragSession, NudgeGuideSession};
 use crate::workflow::{WorkflowStage, WorkflowState};
@@ -48,19 +49,40 @@ fn active_guides(
     let Some(instance) = workspace.furniture.iter().find(|f| f.id == id) else {
         return Vec::new();
     };
-    let Some(room) = workspace.rooms.iter().find(|r| r.id == instance.room_id) else {
-        return Vec::new();
+    let walk_walls = workspace.walk_walls();
+    let align_eps = if workspace.editor.snap.furniture_align {
+        SNAP_HIGHLIGHT_EPS
+    } else {
+        0.015
     };
-    measurement_guides(instance, room, &workspace.furniture)
+    measurement_guides_with_context(
+        instance,
+        &workspace.rooms,
+        walk_walls.as_deref(),
+        &workspace.furniture,
+        align_eps,
+    )
+    .into_iter()
+    .filter(|seg| match seg.kind {
+        GuideKind::RoomBoundary => workspace.editor.snap.show_room_boundary_guides,
+        GuideKind::FurnitureAlignment => workspace.editor.snap.show_alignment_guides,
+        GuideKind::Wall | GuideKind::Furniture => true,
+    })
+    .collect()
 }
 
 fn guide_color(seg: &GuideSegment) -> Color {
+    if seg.kind == GuideKind::FurnitureAlignment {
+        return GUIDE_ALIGNMENT;
+    }
     if seg.distance_m <= SNAP_HIGHLIGHT_EPS {
         return GUIDE_SNAPPED;
     }
     match seg.kind {
         GuideKind::Wall => GUIDE_WALL,
+        GuideKind::RoomBoundary => GUIDE_ROOM_BOUNDARY,
         GuideKind::Furniture => GUIDE_FURNITURE,
+        GuideKind::FurnitureAlignment => GUIDE_ALIGNMENT,
     }
 }
 
@@ -85,7 +107,12 @@ pub fn draw_furnish_measurement_guides(
     }
     for seg in active_guides(&drag, &nudge, &workspace, time.elapsed_secs_f64()) {
         let (a, b) = segment_to_world(&seg);
-        dimension_line(&mut gizmos, a, b, guide_color(&seg));
+        let color = guide_color(&seg);
+        match seg.kind {
+            GuideKind::Wall | GuideKind::Furniture => dimension_line(&mut gizmos, a, b, color),
+            GuideKind::RoomBoundary => dashed_dimension_line(&mut gizmos, a, b, color),
+            GuideKind::FurnitureAlignment => alignment_guide_line(&mut gizmos, a, b, color),
+        }
     }
 }
 
@@ -115,10 +142,14 @@ pub fn draw_furnish_guide_labels(
 
     let unit = LengthUnit::Centimeters;
     let wall_color = egui::Color32::from_rgb(180, 230, 255);
+    let boundary_color = egui::Color32::from_rgb(205, 180, 255);
     let furniture_color = egui::Color32::from_rgb(255, 210, 140);
     let snapped_color = egui::Color32::from_rgb(140, 255, 180);
 
     for seg in guides {
+        if seg.kind == GuideKind::FurnitureAlignment {
+            continue;
+        }
         let (a, b) = segment_to_world(&seg);
         let mid = (a + b) * 0.5;
         let Some(screen) = world_to_egui(camera, cam_tf, window, mid) else {
@@ -129,13 +160,19 @@ pub fn draw_furnish_guide_labels(
         } else {
             match seg.kind {
                 GuideKind::Wall => wall_color,
+                GuideKind::RoomBoundary => boundary_color,
                 GuideKind::Furniture => furniture_color,
+                GuideKind::FurnitureAlignment => boundary_color,
             }
+        };
+        let label = match seg.kind {
+            GuideKind::RoomBoundary => format!("{} (strefa)", format_len(seg.distance_m, unit)),
+            _ => format_len(seg.distance_m, unit),
         };
         painter.text(
             screen,
             egui::Align2::CENTER_CENTER,
-            format_len(seg.distance_m, unit),
+            label,
             egui::FontId::monospace(11.0),
             color,
         );

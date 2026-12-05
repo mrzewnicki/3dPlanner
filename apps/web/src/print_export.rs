@@ -696,7 +696,7 @@ fn download_bytes_wasm(filename: &str, mime: &str, bytes: &[u8]) -> Result<(), S
     arr.copy_from(bytes);
     let parts = Array::new();
     parts.push(&arr);
-    let mut props = BlobPropertyBag::new();
+    let props = BlobPropertyBag::new();
     props.set_type(mime);
     let blob = Blob::new_with_u8_array_sequence_and_options(&parts, &props)
         .map_err(|_| "Blob create failed".to_string())?;

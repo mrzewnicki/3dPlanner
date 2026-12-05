@@ -26,8 +26,8 @@ use crate::print_export::{
     PrintExportState, export_left_lower, export_left_upper, export_right_lower, export_right_upper,
 };
 use crate::project_io::{
-    PersistState, delete_local_project, list_local_projects, load_from_server, load_local,
-    pick_open_path, pick_save_path, save_local, save_to_server,
+    PersistState, delete_local_project, list_local_projects, load_local, pick_open_path,
+    pick_save_path, save_local,
 };
 use crate::surface_materials::TEXTURE_PRESETS;
 use crate::workflow::{WorkflowStage, WorkflowState};
@@ -102,21 +102,6 @@ pub fn draw_shell(
                 let path = pick_open_path();
                 load_local(&mut workspace, &mut persist, path);
             }
-            if ui
-                .button("Save server")
-                .on_hover_text(format!("PUT/POST {}", persist.server_url))
-                .clicked()
-            {
-                save_to_server(&mut workspace, &mut persist, focus);
-            }
-            if ui
-                .button("Load server")
-                .on_hover_text("GET /api/projects/{current id}")
-                .clicked()
-            {
-                let id = workspace.project.id.to_string();
-                load_from_server(&mut workspace, &mut persist, &id);
-            }
 
             ui.separator();
 
@@ -159,6 +144,12 @@ pub fn draw_shell(
                 .clicked()
             {
                 workspace.set_view_mode(ViewMode::Perspective3D);
+            }
+
+            if !journey_active && workflow.stage == WorkflowStage::Furnish {
+                ui.separator();
+                ui.checkbox(&mut workspace.editor.snap.show_guides, "Guides")
+                    .on_hover_text("Linijki pomocnicze podczas przesuwania mebli");
             }
 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -282,9 +273,7 @@ pub fn draw_shell(
         .show(ui, |ui| {
             split_column_panel(ui, "right_split", 0.55, |ui, slot| {
                 match (workflow.stage, slot) {
-                    (WorkflowStage::Project, ColumnSlot::Upper) => {
-                        project_right_upper(ui, &mut workspace, &mut persist);
-                    }
+                    (WorkflowStage::Project, ColumnSlot::Upper) => {}
                     (WorkflowStage::Project, ColumnSlot::Lower) => {
                         project_right_lower(ui, &mut workspace, &mut workflow);
                     }
@@ -716,33 +705,6 @@ fn project_left_lower(ui: &mut Ui) {
     ui.weak("Project tools live above. Open Layout after analyzing a floor plan.");
 }
 
-fn project_right_upper(ui: &mut Ui, workspace: &mut Workspace, persist: &mut PersistState) {
-    ui.heading("Project");
-    ui.weak("Open a saved project or upload a floor-plan image to Analyze.");
-    ui.separator();
-    ui.weak("Then switch to Layout to edit geometry.");
-
-    ui.separator();
-    ui.heading("Server");
-    ui.weak("Backend URL for Save/Load server and AI.");
-    ui.horizontal(|ui| {
-        ui.label("URL");
-        ui.add(
-            egui::TextEdit::singleline(&mut persist.server_url)
-                .desired_width(180.0)
-                .hint_text("http://127.0.0.1:8080"),
-        );
-    });
-    if ui
-        .button("Load current from server")
-        .on_hover_text("GET /api/projects/{current project id}")
-        .clicked()
-    {
-        let id = workspace.project.id.to_string();
-        load_from_server(workspace, persist, &id);
-    }
-}
-
 fn project_right_lower(ui: &mut Ui, workspace: &mut Workspace, workflow: &mut WorkflowState) {
     ui.heading("Show / Hide");
     show_hide_common(ui, workspace, workflow);
@@ -1065,6 +1027,8 @@ fn show_hide_common(ui: &mut Ui, workspace: &mut Workspace, workflow: &mut Workf
     {
         workspace.mark_visual_style_dirty();
     }
+    ui.checkbox(&mut workflow.show_room_dimensions, "Room dimensions")
+        .on_hover_text("Show width, depth, and height rulers for each room");
     ui.checkbox(&mut workflow.show_room_labels, "Room names on floor")
         .on_hover_text("Room names centered on each floor with a soft outline");
     ui.checkbox(&mut workspace.editor.wall_cutaway, "Wall cutaway (3D)")
@@ -1475,28 +1439,6 @@ fn furnish_left_upper(
     ai: &mut AiUiState,
 ) {
     ui.heading("Furnish");
-    if workspace.editor.selected_room.is_none() {
-        ui.weak("Select a room to place furniture.");
-        let selected = workspace.editor.selected_room;
-        let mut pick: Option<domain::RoomId> = None;
-        let mut focus: Option<domain::RoomId> = None;
-        for room in &workspace.rooms {
-            let is_sel = selected == Some(room.id);
-            let response = ui.selectable_label(is_sel, &room.name);
-            if response.double_clicked() {
-                focus = Some(room.id);
-            } else if response.clicked() {
-                pick = Some(room.id);
-            }
-        }
-        if let Some(id) = focus {
-            workspace.select_room_for_focus(id);
-        } else if let Some(id) = pick {
-            workspace.select_room(id);
-        }
-    } else if let Some(room) = workspace.selected_room() {
-        ui.label(format!("Room: {}", room.name));
-    }
 
     ui.horizontal(|ui| {
         if ui
@@ -1539,11 +1481,8 @@ fn furnish_left_upper(
         let selected_f = workspace.editor.selected_furniture;
         let mut pick_f: Option<domain::EntityId> = None;
         let mut focus_f: Option<domain::EntityId> = None;
-        let show_room_headers = groups.len() > 1;
         for (_, room_name, items) in &groups {
-            if show_room_headers {
-                ui.strong(room_name);
-            }
+            ui.strong(room_name);
             for (id, name) in items {
                 let multi =
                     workspace.editor.selection.contains(id) && workspace.editor.selection.len() > 1;
@@ -1618,14 +1557,14 @@ fn furnish_library_dialog(
     persist: &PersistState,
     thumbs: &mut LibraryThumbCache,
 ) {
-    if workspace.editor.selected_room.is_none() {
+    if workspace.rooms.is_empty() {
         ui.colored_label(
             egui::Color32::from_rgb(220, 150, 40),
-            "Select a room first — placement targets the active room.",
+            "Create a room in Layout first.",
         );
         ui.separator();
     } else {
-        ui.weak("Click an item to place it at room center.");
+        ui.weak("Click an item to place it, then drag it into any room.");
     }
 
     let filter_label = workflow
@@ -1710,7 +1649,7 @@ fn furnish_library_dialog(
         match_ids.len()
     ));
 
-    let can_place = workspace.editor.selected_room.is_some();
+    let can_place = !workspace.rooms.is_empty();
     let mut place: Option<String> = None;
     let mut remove: Option<String> = None;
     const THUMB_UI: f32 = 56.0;
@@ -1850,6 +1789,20 @@ fn furnish_right_lower(ui: &mut Ui, workspace: &mut Workspace, workflow: &mut Wo
     show_hide_common(ui, workspace, workflow);
     ui.checkbox(&mut workspace.editor.snap.show_guides, "Measurement guides")
         .on_hover_text("Show distance guides while placing or moving furniture");
+    ui.indent("furnish_guide_suboptions", |ui| {
+        ui.add_enabled_ui(workspace.editor.snap.show_guides, |ui| {
+            ui.checkbox(
+                &mut workspace.editor.snap.show_room_boundary_guides,
+                "Room boundary guides (dashed)",
+            )
+            .on_hover_text("Show dashed distance guides to open-plan mathematical room boundaries");
+            ui.checkbox(
+                &mut workspace.editor.snap.show_alignment_guides,
+                "Furniture alignment lines",
+            )
+            .on_hover_text("Show collinear alignment lines when furniture edges line up");
+        });
+    });
 }
 
 fn sync_import_into_image3d(ai: &mut AiUiState, image3d: &mut Image3dUiState) {
@@ -2664,8 +2617,13 @@ fn snap_panel(ui: &mut Ui, workspace: &mut Workspace) {
         egui::Slider::new(&mut workspace.editor.snap.grid_size, 0.05..=1.0).text("Grid (m)"),
     );
     ui.checkbox(&mut workspace.editor.snap.wall_snap, "Wall snap");
+    ui.checkbox(
+        &mut workspace.editor.snap.room_boundary_snap,
+        "Room boundary snap",
+    )
+    .on_hover_text("Snap to open-plan mathematical room edges");
     ui.add_enabled(
-        workspace.editor.snap.wall_snap,
+        workspace.editor.snap.wall_snap || workspace.editor.snap.room_boundary_snap,
         egui::Slider::new(&mut workspace.editor.snap.wall_snap_distance, 0.05..=0.5)
             .text("Wall pull (m)"),
     );
@@ -2681,6 +2639,23 @@ fn snap_panel(ui: &mut Ui, workspace: &mut Workspace) {
         )
         .text("Align pull (m)"),
     );
+
+    ui.separator();
+    ui.heading("Rulers & Guides");
+    ui.checkbox(&mut workspace.editor.snap.show_guides, "Measurement guides")
+        .on_hover_text("Pokazuj linijki odleglosci podczas przesuwania mebla");
+    ui.add_enabled_ui(workspace.editor.snap.show_guides, |ui| {
+        ui.checkbox(
+            &mut workspace.editor.snap.show_room_boundary_guides,
+            "Room boundary guides (dashed)",
+        )
+        .on_hover_text("Przerywane linijki do matematycznych krawedzi pokoju / strefy open-space");
+        ui.checkbox(
+            &mut workspace.editor.snap.show_alignment_guides,
+            "Furniture alignment lines",
+        )
+        .on_hover_text("Linie wyrownania krawedzi i srodkow mebli");
+    });
 }
 
 fn room_inspector(ui: &mut Ui, workspace: &mut Workspace) {
@@ -2784,7 +2759,7 @@ fn furniture_inspector(ui: &mut Ui, workspace: &mut Workspace) {
         ui.separator();
     }
 
-    let (def_name, mut x, mut z, yaw, mut w, mut h, mut d) = {
+    let (def_name, room_name, mut x, mut z, yaw, mut w, mut h, mut d) = {
         let Some(f) = workspace.furniture.iter().find(|f| f.id == id) else {
             ui.label("Selected furniture missing.");
             return;
@@ -2793,8 +2768,11 @@ fn furniture_inspector(ui: &mut Ui, workspace: &mut Workspace) {
             .catalog_def(&f.def_id)
             .map(|d| d.name.clone())
             .unwrap_or_else(|| f.def_id.clone());
+        let (_, room_name) =
+            furniture_room_group(workspace, f.room_id, f.position.x, f.position.z);
         (
             name,
+            room_name,
             f.position.x,
             f.position.z,
             f.yaw,
@@ -2806,6 +2784,7 @@ fn furniture_inspector(ui: &mut Ui, workspace: &mut Workspace) {
 
     ui.label("Furniture");
     ui.label(&def_name);
+    ui.label(format!("Room: {room_name}"));
     ui.label(format!("ID: {id}"));
 
     ui.separator();

@@ -2,7 +2,8 @@
 
 use bevy::prelude::*;
 use collision::{
-    CollisionWarning, evaluate_room, snap_to_furniture_align, snap_to_grid, snap_to_walls,
+    CollisionWarning, WalkWall, active_room_for_point, evaluate_room_with_plan,
+    snap_to_furniture_align, snap_to_grid, snap_to_walls_and_boundaries,
 };
 use domain::{
     EntityId, Opening, OpeningKind, Project, Room, RoomId, SurfaceFinish, SurfaceKind, WallSide,
@@ -135,10 +136,36 @@ impl Workspace {
         self.furniture_materials_epoch = self.furniture_materials_epoch.saturating_add(1);
     }
 
+    pub fn walk_walls(&self) -> Option<Vec<WalkWall>> {
+        self.plan_solids.as_ref().and_then(|g| {
+            if g.walls.is_empty() {
+                None
+            } else {
+                Some(
+                    g.walls
+                        .iter()
+                        .map(|w| WalkWall {
+                            start: w.start,
+                            end: w.end,
+                            thickness: w.thickness,
+                            openings: w.openings.clone(),
+                        })
+                        .collect(),
+                )
+            }
+        })
+    }
+
     pub fn refresh_collision_warnings(&mut self) {
+        let walk_walls = self.walk_walls();
         let mut warnings = Vec::new();
         for room in &self.rooms {
-            for w in evaluate_room(room, &self.furniture) {
+            for w in evaluate_room_with_plan(
+                room,
+                &self.rooms,
+                &self.furniture,
+                walk_walls.as_deref(),
+            ) {
                 if !warnings.contains(&w) {
                     warnings.push(w);
                 }
@@ -173,15 +200,21 @@ impl Workspace {
         if self.editor.snap.enabled {
             p = snap_to_grid(p, self.editor.snap.grid_size);
         }
-        if self.editor.snap.wall_snap {
-            if let Some(room) = self.selected_room() {
-                p = snap_to_walls(
-                    p,
-                    Vec2::new(half_w, half_d),
-                    room,
-                    self.editor.snap.wall_snap_distance,
-                );
-            }
+        if self.editor.snap.wall_snap || self.editor.snap.room_boundary_snap {
+            let walk_walls = self.walk_walls();
+            let fallback_room = exclude
+                .and_then(|id| self.furniture.iter().find(|f| f.id == id).map(|f| f.room_id))
+                .or(self.editor.selected_room);
+            p = snap_to_walls_and_boundaries(
+                p,
+                Vec2::new(half_w, half_d),
+                &self.rooms,
+                fallback_room,
+                walk_walls.as_deref(),
+                self.editor.snap.wall_snap_distance,
+                self.editor.snap.wall_snap,
+                self.editor.snap.room_boundary_snap,
+            );
         }
         if self.editor.snap.furniture_align {
             p = snap_to_furniture_align(
@@ -195,9 +228,26 @@ impl Workspace {
         (p.x, p.y)
     }
 
+    pub fn sync_furniture_rooms(&mut self) {
+        for f in &mut self.furniture {
+            if let Some(r) =
+                active_room_for_point(Vec2::new(f.position.x, f.position.z), f.room_id, &self.rooms)
+            {
+                f.room_id = r.id;
+            }
+        }
+    }
+
     fn apply_command_inner(&mut self, cmd: EditCommand) {
         match cmd {
-            EditCommand::PlaceFurniture { instance } => {
+            EditCommand::PlaceFurniture { mut instance } => {
+                if let Some(r) = active_room_for_point(
+                    Vec2::new(instance.position.x, instance.position.z),
+                    instance.room_id,
+                    &self.rooms,
+                ) {
+                    instance.room_id = r.id;
+                }
                 let id = instance.id;
                 self.furniture.push(instance);
                 self.editor.select_furniture(id);
@@ -214,6 +264,11 @@ impl Workspace {
             EditCommand::MoveFurniture { id, to, .. } => {
                 if let Some(f) = self.furniture.iter_mut().find(|f| f.id == id) {
                     f.set_position_xz(to.x, to.z);
+                    if let Some(r) =
+                        active_room_for_point(Vec2::new(to.x, to.z), f.room_id, &self.rooms)
+                    {
+                        f.room_id = r.id;
+                    }
                     self.mark_furniture_transform_dirty();
                 }
             }
@@ -221,6 +276,11 @@ impl Workspace {
                 for (id, _, to) in moves {
                     if let Some(f) = self.furniture.iter_mut().find(|f| f.id == id) {
                         f.set_position_xz(to.x, to.z);
+                        if let Some(r) =
+                            active_room_for_point(Vec2::new(to.x, to.z), f.room_id, &self.rooms)
+                        {
+                            f.room_id = r.id;
+                        }
                     }
                 }
                 self.mark_furniture_transform_dirty();
@@ -245,6 +305,7 @@ impl Workspace {
                 self.rooms.push(room);
                 self.plan_solids = None;
                 self.editor.select_room(id);
+                self.sync_furniture_rooms();
                 self.mark_geometry_dirty();
             }
             EditCommand::DeleteRoom { room } => {
@@ -256,6 +317,7 @@ impl Workspace {
                     self.editor.selected_room = self.rooms.first().map(|r| r.id);
                     self.editor.clear_selection();
                 }
+                self.sync_furniture_rooms();
                 self.mark_geometry_dirty();
                 self.mark_furniture_mesh_dirty();
             }
@@ -263,6 +325,7 @@ impl Workspace {
                 if let Some(room) = self.rooms.iter_mut().find(|r| r.id == room_id) {
                     let _ = room.set_dimensions(to.0, to.1, to.2);
                     self.plan_solids = None;
+                    self.sync_furniture_rooms();
                     self.mark_geometry_dirty();
                 }
             }
@@ -415,6 +478,7 @@ impl Workspace {
         }
         self.rooms = rooms;
         self.plan_solids = plan_solids;
+        self.sync_furniture_rooms();
         self.editor.clear_selection();
         if let Some(room) = self.rooms.first() {
             self.editor.select_room(room.id);
@@ -696,9 +760,19 @@ impl Workspace {
     }
 
     pub fn place_furniture(&mut self, def_id: &str) -> Option<EntityId> {
-        let room = self.selected_room()?;
-        let room_id = room.id;
-        let origin = Vec3::new(room.origin_x, 0.0, room.origin_z);
+        let target_room = self
+            .selected_furniture()
+            .and_then(|f| {
+                active_room_for_point(
+                    Vec2::new(f.position.x, f.position.z),
+                    f.room_id,
+                    &self.rooms,
+                )
+            })
+            .or_else(|| self.selected_room())
+            .or_else(|| self.rooms.first())?;
+        let room_id = target_room.id;
+        let origin = Vec3::new(target_room.origin_x, 0.0, target_room.origin_z);
         let def = find_definition(&self.catalog, def_id)?.clone();
         let instance = FurnitureInstance::new(def.id.clone(), room_id, def.dimensions, origin);
         let id = instance.id;
@@ -833,6 +907,11 @@ impl Workspace {
             for (id, _, to) in &moves {
                 if let Some(f) = self.furniture.iter_mut().find(|f| f.id == *id) {
                     f.set_position_xz(to.x, to.z);
+                    if let Some(r) =
+                        active_room_for_point(Vec2::new(to.x, to.z), f.room_id, &self.rooms)
+                    {
+                        f.room_id = r.id;
+                    }
                 }
             }
             self.mark_furniture_transform_dirty();
@@ -846,6 +925,9 @@ impl Workspace {
     pub fn preview_move_furniture(&mut self, id: EntityId, x: f32, z: f32) {
         if let Some(f) = self.furniture.iter_mut().find(|f| f.id == id) {
             f.set_position_xz(x, z);
+            if let Some(r) = active_room_for_point(Vec2::new(x, z), f.room_id, &self.rooms) {
+                f.room_id = r.id;
+            }
             self.mark_furniture_transform_dirty();
             self.refresh_collision_warnings();
         }
@@ -863,6 +945,11 @@ impl Workspace {
         for (id, _, to) in &moves {
             if let Some(f) = self.furniture.iter_mut().find(|f| f.id == *id) {
                 f.set_position_xz(to.x, to.z);
+                if let Some(r) =
+                    active_room_for_point(Vec2::new(to.x, to.z), f.room_id, &self.rooms)
+                {
+                    f.room_id = r.id;
+                }
             }
         }
         self.mark_furniture_transform_dirty();

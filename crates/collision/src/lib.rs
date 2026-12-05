@@ -350,15 +350,157 @@ pub fn evaluate_instance(
 
 /// Evaluate all furniture in a room.
 pub fn evaluate_room(room: &Room, furniture: &[FurnitureInstance]) -> Vec<CollisionWarning> {
-    let mut all = Vec::new();
-    for item in furniture.iter().filter(|f| f.room_id == room.id) {
-        for w in evaluate_instance(room, furniture, item) {
-            if !all.contains(&w) {
-                all.push(w);
+    evaluate_room_with_plan(room, std::slice::from_ref(room), furniture, None)
+}
+
+fn point_inside_any_room_outer(point: Vec2, rooms: &[Room]) -> bool {
+    rooms.iter().any(|r| {
+        let outer = room_outer_aabb(r);
+        point.x >= outer.min.x - 1e-3
+            && point.y >= outer.min.y - 1e-3
+            && point.x <= outer.max.x + 1e-3
+            && point.y <= outer.max.y + 1e-3
+    })
+}
+
+fn aabb_inside_rooms_union(foot: Aabb2, rooms: &[Room]) -> bool {
+    if rooms.is_empty() {
+        return false;
+    }
+    let mid_x = (foot.min.x + foot.max.x) * 0.5;
+    let mid_y = (foot.min.y + foot.max.y) * 0.5;
+    let samples = [
+        Vec2::new(foot.min.x, foot.min.y),
+        Vec2::new(foot.max.x, foot.min.y),
+        Vec2::new(foot.max.x, foot.max.y),
+        Vec2::new(foot.min.x, foot.max.y),
+        Vec2::new(mid_x, foot.min.y),
+        Vec2::new(mid_x, foot.max.y),
+        Vec2::new(foot.min.x, mid_y),
+        Vec2::new(foot.max.x, mid_y),
+        Vec2::new(mid_x, mid_y),
+    ];
+    samples
+        .into_iter()
+        .all(|pt| point_inside_any_room_outer(pt, rooms))
+}
+
+fn aabb_hits_plan_walls(foot: Aabb2, walls: &[WalkWall]) -> bool {
+    let mid_x = (foot.min.x + foot.max.x) * 0.5;
+    let mid_y = (foot.min.y + foot.max.y) * 0.5;
+    let samples = [
+        Vec2::new(foot.min.x, foot.min.y),
+        Vec2::new(foot.max.x, foot.min.y),
+        Vec2::new(foot.max.x, foot.max.y),
+        Vec2::new(foot.min.x, foot.max.y),
+        Vec2::new(mid_x, foot.min.y),
+        Vec2::new(mid_x, foot.max.y),
+        Vec2::new(foot.min.x, mid_y),
+        Vec2::new(foot.max.x, mid_y),
+        Vec2::new(mid_x, mid_y),
+    ];
+    if samples.into_iter().any(|pt| plan_walls_block(pt, 0.0, walls)) {
+        return true;
+    }
+    for wall in walls {
+        let clamped_start = Vec2::new(
+            wall.start.x.clamp(foot.min.x, foot.max.x),
+            wall.start.y.clamp(foot.min.y, foot.max.y),
+        );
+        let clamped_end = Vec2::new(
+            wall.end.x.clamp(foot.min.x, foot.max.x),
+            wall.end.y.clamp(foot.min.y, foot.max.y),
+        );
+        let clamped_mid = (clamped_start + clamped_end) * 0.5;
+        for pt in [clamped_start, clamped_end, clamped_mid] {
+            if plan_wall_blocks(pt, 0.0, wall) {
+                return true;
             }
         }
     }
-    all
+    false
+}
+
+/// Evaluate all furniture in a room, taking multi-room layout and optional `plan_walls` into account.
+pub fn evaluate_room_with_plan(
+    room: &Room,
+    all_rooms: &[Room],
+    furniture: &[FurnitureInstance],
+    plan_walls: Option<&[WalkWall]>,
+) -> Vec<CollisionWarning> {
+    let use_plan = plan_walls.map(|w| !w.is_empty()).unwrap_or(false);
+    if !use_plan {
+        let mut all = Vec::new();
+        for item in furniture.iter().filter(|f| f.room_id == room.id) {
+            for w in evaluate_instance(room, furniture, item) {
+                if !all.contains(&w) {
+                    all.push(w);
+                }
+            }
+        }
+        return all;
+    }
+
+    let walls = plan_walls.unwrap_or(&[]);
+    let rooms_slice = if all_rooms.is_empty() {
+        std::slice::from_ref(room)
+    } else {
+        all_rooms
+    };
+    let mut warnings = Vec::new();
+
+    for subject in furniture.iter().filter(|f| f.room_id == room.id) {
+        let foot = furniture_floor_aabb(subject);
+        if !aabb_inside_rooms_union(foot, rooms_slice) {
+            let w = CollisionWarning::OutsideRoom {
+                furniture_id: subject.id,
+                room_id: room.id,
+            };
+            if !warnings.contains(&w) {
+                warnings.push(w);
+            }
+        } else if aabb_hits_plan_walls(foot, walls) {
+            let w = CollisionWarning::IntersectsWall {
+                furniture_id: subject.id,
+                room_id: room.id,
+            };
+            if !warnings.contains(&w) {
+                warnings.push(w);
+            }
+        }
+
+        for other in furniture {
+            if other.id == subject.id {
+                continue;
+            }
+            if aabbs_overlap(foot, furniture_floor_aabb(other)) {
+                let (a, b) = if subject.id.as_uuid() < other.id.as_uuid() {
+                    (subject.id, other.id)
+                } else {
+                    (other.id, subject.id)
+                };
+                let pair = CollisionWarning::OverlapsFurniture { a, b };
+                if !warnings.contains(&pair) {
+                    warnings.push(pair);
+                }
+            }
+        }
+
+        for door in door_clearance_aabb(room) {
+            if aabbs_overlap(foot, door) {
+                let w = CollisionWarning::BlocksDoor {
+                    furniture_id: subject.id,
+                    room_id: room.id,
+                };
+                if !warnings.contains(&w) {
+                    warnings.push(w);
+                }
+                break;
+            }
+        }
+    }
+
+    warnings
 }
 
 /// Snap a world XZ point to a grid.
@@ -865,11 +1007,357 @@ pub fn resolve_walk_move(
     pos
 }
 
+/// Find the most specific room whose inner or outer AABB contains `point` (prefers smaller area when rooms overlap).
+/// Returns `None` when `point` is outside all rooms.
+pub fn room_containing_point<'a>(point: Vec2, rooms: &'a [Room]) -> Option<&'a Room> {
+    let area = |r: &Room| r.width * r.depth;
+    if let Some(r) = rooms
+        .iter()
+        .filter(|r| room_inner_aabb(r).contains_point(point))
+        .min_by(|a, b| {
+            area(a)
+                .partial_cmp(&area(b))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        })
+    {
+        return Some(r);
+    }
+    rooms
+        .iter()
+        .filter(|r| room_outer_aabb(r).contains_point(point))
+        .min_by(|a, b| {
+            area(a)
+                .partial_cmp(&area(b))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        })
+}
+
+/// Find the room whose inner/outer AABB contains `point`, falling back to `fallback_room_id` or `rooms.first()`.
+pub fn active_room_for_point<'a>(
+    point: Vec2,
+    fallback_room_id: RoomId,
+    rooms: &'a [Room],
+) -> Option<&'a Room> {
+    room_containing_point(point, rooms)
+        .or_else(|| rooms.iter().find(|r| r.id == fallback_room_id))
+        .or_else(|| rooms.first())
+}
+
+#[derive(Debug, Clone, Copy)]
+struct WallRayHit {
+    face_pt: Vec2,
+    dist_from_edge: f32,
+    is_opening: bool,
+}
+
+/// Cast a ray from `center` along `ray_dir`, measuring clearance from the furniture's leading edge
+/// (`center + ray_dir * half_extent`). Stops at the first wall segment hit; if that hit falls inside
+/// a passable doorway opening, `is_opening` is true so the caller can render it as a `RoomBoundary`
+/// threshold instead of shooting through the doorway into another room's far wall.
+fn ray_nearest_walk_wall_hit(
+    center: Vec2,
+    half_extent: f32,
+    ray_dir: Vec2,
+    walls: &[WalkWall],
+) -> Option<WallRayHit> {
+    let mut best: Option<(f32, WallRayHit)> = None;
+    for wall in walls {
+        let delta = wall.end - wall.start;
+        let len = delta.length();
+        if len < 1e-4 {
+            continue;
+        }
+        let dir = delta / len;
+        let normal = Vec2::new(-dir.y, dir.x);
+        let dn = ray_dir.dot(normal);
+        if dn.abs() <= 0.1 {
+            continue;
+        }
+        let half_t = wall.thickness.max(0.05) * 0.5;
+        let ro = center - wall.start;
+        let t_center = -ro.dot(normal) / dn;
+        if t_center < -1e-3 {
+            continue;
+        }
+        let u = ro.dot(dir) + t_center * ray_dir.dot(dir);
+        if u < -1e-3 || u > len + 1e-3 {
+            continue;
+        }
+        let t_face = t_center - half_t / dn.abs();
+        let gap = t_face - half_extent;
+        // Skip walls that the leading edge has already pushed completely past.
+        if gap < -0.05 {
+            continue;
+        }
+        let gaps = merge_along_gaps(&walk_passable_gaps(&wall.openings));
+        let in_opening = gaps
+            .iter()
+            .any(|(g0, g1)| u >= *g0 - 1e-3 && u <= *g1 + 1e-3);
+        let edge_origin = center + ray_dir * half_extent;
+        let clamped_gap = gap.max(0.0);
+        let hit = WallRayHit {
+            face_pt: edge_origin + ray_dir * clamped_gap,
+            dist_from_edge: clamped_gap,
+            is_opening: in_opening,
+        };
+        if best.map(|(b_tc, _)| t_center < b_tc).unwrap_or(true) {
+            best = Some((t_center, hit));
+        }
+    }
+    best.map(|(_, hit)| hit)
+}
+
+fn layout_contains_point(point: Vec2, rooms: &[Room], plan_walls: Option<&[WalkWall]>) -> bool {
+    if room_containing_point(point, rooms).is_some() {
+        return true;
+    }
+    if let Some(walls) = plan_walls.filter(|w| !w.is_empty()) {
+        let mut min = Vec2::splat(f32::INFINITY);
+        let mut max = Vec2::splat(f32::NEG_INFINITY);
+        for w in walls {
+            min = min.min(w.start).min(w.end);
+            max = max.max(w.start).max(w.end);
+        }
+        let bounds = Aabb2 { min, max };
+        if bounds.contains_point(point) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Find the closest open-plan mathematical boundary in `ray_dir` from `edge_origin`:
+/// checks both the containing room's inner edge and any adjacent room's outer edge that enters
+/// into the current room (e.g. a carved-out Hallway inside an L-shaped Living Room bounding box).
+fn nearest_open_room_boundary(
+    center: Vec2,
+    edge_origin: Vec2,
+    ray_dir: Vec2,
+    active_room: Option<&Room>,
+    rooms: &[Room],
+) -> Option<(Vec2, f32)> {
+    let mut best: Option<(f32, Vec2)> = None;
+    let mut consider = |b_pt: Vec2| {
+        let raw_gap = (b_pt - edge_origin).dot(ray_dir);
+        if raw_gap >= -0.02 {
+            let clamped = raw_gap.max(0.0);
+            let snapped_b = edge_origin + ray_dir * clamped;
+            if best.map(|(bg, _)| clamped < bg).unwrap_or(true) {
+                best = Some((clamped, snapped_b));
+            }
+        }
+    };
+
+    if let Some(room) = active_room {
+        let inner = room_inner_aabb(room);
+        if ray_dir.x < -0.5 && center.y >= inner.min.y - 0.1 && center.y <= inner.max.y + 0.1 {
+            consider(Vec2::new(inner.min.x, center.y));
+        } else if ray_dir.x > 0.5 && center.y >= inner.min.y - 0.1 && center.y <= inner.max.y + 0.1
+        {
+            consider(Vec2::new(inner.max.x, center.y));
+        } else if ray_dir.y < -0.5 && center.x >= inner.min.x - 0.1 && center.x <= inner.max.x + 0.1
+        {
+            consider(Vec2::new(center.x, inner.min.y));
+        } else if ray_dir.y > 0.5 && center.x >= inner.min.x - 0.1 && center.x <= inner.max.x + 0.1
+        {
+            consider(Vec2::new(center.x, inner.max.y));
+        }
+    }
+
+    // Also check adjacent rooms whose outer boundary lies in front of `edge_origin` along `ray_dir`.
+    for other in rooms {
+        if active_room.map(|r| r.id == other.id).unwrap_or(false) {
+            continue;
+        }
+        let outer = room_outer_aabb(other);
+        if ray_dir.x < -0.5 && center.y >= outer.min.y && center.y <= outer.max.y {
+            if outer.max.x <= center.x + 0.05 {
+                consider(Vec2::new(outer.max.x, center.y));
+            }
+        } else if ray_dir.x > 0.5 && center.y >= outer.min.y && center.y <= outer.max.y {
+            if outer.min.x >= center.x - 0.05 {
+                consider(Vec2::new(outer.min.x, center.y));
+            }
+        } else if ray_dir.y < -0.5 && center.x >= outer.min.x && center.x <= outer.max.x {
+            if outer.max.y <= center.y + 0.05 {
+                consider(Vec2::new(center.x, outer.max.y));
+            }
+        } else if ray_dir.y > 0.5 && center.x >= outer.min.x && center.x <= outer.max.y {
+            if outer.min.y >= center.y - 0.05 {
+                consider(Vec2::new(center.x, outer.min.y));
+            }
+        }
+    }
+
+    best.map(|(dist, pt)| (pt, dist))
+}
+
+fn room_side_is_open_at(
+    room: &Room,
+    side: domain::WallSide,
+    midpoint: Vec2,
+    all_rooms: &[Room],
+) -> bool {
+    let along = match side {
+        domain::WallSide::South | domain::WallSide::North => {
+            midpoint.x - (room.origin_x - room.width * 0.5)
+        }
+        domain::WallSide::West | domain::WallSide::East => {
+            midpoint.y - (room.origin_z - room.depth * 0.5)
+        }
+    };
+    if door_gaps_on_wall(room, side)
+        .into_iter()
+        .any(|(g0, g1)| along >= g0 && along <= g1)
+    {
+        return true;
+    }
+    let inner = room_inner_aabb(room);
+    let edge_pt = match side {
+        domain::WallSide::West => Vec2::new(inner.min.x, midpoint.y),
+        domain::WallSide::East => Vec2::new(inner.max.x, midpoint.y),
+        domain::WallSide::South => Vec2::new(midpoint.x, inner.min.y),
+        domain::WallSide::North => Vec2::new(midpoint.x, inner.max.y),
+    };
+    in_door_corridor(edge_pt, 0.05, all_rooms)
+}
+
+/// Snap a furniture center `point` toward physical walls (`WalkWall` or solid room walls)
+/// and/or mathematical room boundaries (`room_inner_aabb`).
+#[allow(clippy::too_many_arguments)]
+pub fn snap_to_walls_and_boundaries(
+    point: Vec2,
+    half_size: Vec2,
+    rooms: &[Room],
+    _fallback_room_id: Option<RoomId>,
+    plan_walls: Option<&[WalkWall]>,
+    distance: f32,
+    snap_physical_walls: bool,
+    snap_room_boundaries: bool,
+) -> Vec2 {
+    if distance <= 1e-6 || (!snap_physical_walls && !snap_room_boundaries) {
+        return point;
+    }
+    if !layout_contains_point(point, rooms, plan_walls) {
+        return point;
+    }
+
+    let active_room = room_containing_point(point, rooms);
+
+    let mut best_x: Option<(f32, f32)> = None;
+    let mut best_z: Option<(f32, f32)> = None;
+
+    let mut consider_x = |target_x: f32| {
+        let ad = (point.x - target_x).abs();
+        if ad <= distance && best_x.map(|(b, _)| ad < b).unwrap_or(true) {
+            best_x = Some((ad, target_x));
+        }
+    };
+    let mut consider_z = |target_z: f32| {
+        let ad = (point.y - target_z).abs();
+        if ad <= distance && best_z.map(|(b, _)| ad < b).unwrap_or(true) {
+            best_z = Some((ad, target_z));
+        }
+    };
+
+    let use_plan = plan_walls.map(|w| !w.is_empty()).unwrap_or(false);
+    if use_plan {
+        let walls = plan_walls.unwrap_or(&[]);
+        let west_hit = ray_nearest_walk_wall_hit(point, half_size.x, Vec2::new(-1.0, 0.0), walls);
+        let east_hit = ray_nearest_walk_wall_hit(point, half_size.x, Vec2::new(1.0, 0.0), walls);
+        let south_hit = ray_nearest_walk_wall_hit(point, half_size.y, Vec2::new(0.0, -1.0), walls);
+        let north_hit = ray_nearest_walk_wall_hit(point, half_size.y, Vec2::new(0.0, 1.0), walls);
+
+        for (hit, sign) in [(west_hit, 1.0_f32), (east_hit, -1.0_f32)] {
+            if let Some(h) = hit {
+                if (!h.is_opening && snap_physical_walls) || (h.is_opening && snap_room_boundaries)
+                {
+                    let face_x = point.x - sign * (half_size.x + h.dist_from_edge);
+                    consider_x(face_x + sign * half_size.x);
+                }
+            }
+        }
+        for (hit, sign) in [(south_hit, 1.0_f32), (north_hit, -1.0_f32)] {
+            if let Some(h) = hit {
+                if (!h.is_opening && snap_physical_walls) || (h.is_opening && snap_room_boundaries)
+                {
+                    let face_z = point.y - sign * (half_size.y + h.dist_from_edge);
+                    consider_z(face_z + sign * half_size.y);
+                }
+            }
+        }
+
+        if snap_room_boundaries {
+            if let Some((b_pt, _)) = nearest_open_room_boundary(
+                point,
+                Vec2::new(point.x - half_size.x, point.y),
+                Vec2::new(-1.0, 0.0),
+                active_room,
+                rooms,
+            ) {
+                consider_x(b_pt.x + half_size.x);
+            }
+            if let Some((b_pt, _)) = nearest_open_room_boundary(
+                point,
+                Vec2::new(point.x + half_size.x, point.y),
+                Vec2::new(1.0, 0.0),
+                active_room,
+                rooms,
+            ) {
+                consider_x(b_pt.x - half_size.x);
+            }
+            if let Some((b_pt, _)) = nearest_open_room_boundary(
+                point,
+                Vec2::new(point.x, point.y - half_size.y),
+                Vec2::new(0.0, -1.0),
+                active_room,
+                rooms,
+            ) {
+                consider_z(b_pt.y + half_size.y);
+            }
+            if let Some((b_pt, _)) = nearest_open_room_boundary(
+                point,
+                Vec2::new(point.x, point.y + half_size.y),
+                Vec2::new(0.0, 1.0),
+                active_room,
+                rooms,
+            ) {
+                consider_z(b_pt.y - half_size.y);
+            }
+        }
+    } else if let Some(room) = active_room {
+        let inner = room_inner_aabb(room);
+        let check_side = |side: domain::WallSide| -> bool {
+            let is_open = room_side_is_open_at(room, side, point, rooms);
+            (is_open && snap_room_boundaries) || (!is_open && snap_physical_walls)
+        };
+        if check_side(domain::WallSide::West) {
+            consider_x(inner.min.x + half_size.x);
+        }
+        if check_side(domain::WallSide::East) {
+            consider_x(inner.max.x - half_size.x);
+        }
+        if check_side(domain::WallSide::South) {
+            consider_z(inner.min.y + half_size.y);
+        }
+        if check_side(domain::WallSide::North) {
+            consider_z(inner.max.y - half_size.y);
+        }
+    }
+
+    Vec2::new(
+        best_x.map(|(_, x)| x).unwrap_or(point.x),
+        best_z.map(|(_, z)| z).unwrap_or(point.y),
+    )
+}
+
 /// Kind of clearance measurement drawn while dragging furniture.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GuideKind {
     Wall,
+    RoomBoundary,
     Furniture,
+    FurnitureAlignment,
 }
 
 /// World XZ segment from a furniture edge to a wall or peer edge.
@@ -891,44 +1379,117 @@ pub fn measurement_guides(
     room: &Room,
     others: &[FurnitureInstance],
 ) -> Vec<GuideSegment> {
+    measurement_guides_with_context(instance, std::slice::from_ref(room), None, others, 0.02)
+}
+
+/// Build measurement guides with full multi-room, `WalkWall`, and alignment context.
+pub fn measurement_guides_with_context(
+    instance: &FurnitureInstance,
+    rooms: &[Room],
+    plan_walls: Option<&[WalkWall]>,
+    others: &[FurnitureInstance],
+    align_eps: f32,
+) -> Vec<GuideSegment> {
     let mut out = Vec::new();
     let foot = furniture_floor_aabb(instance);
-    let inner = room_inner_aabb(room);
     let mid_x = (foot.min.x + foot.max.x) * 0.5;
     let mid_z = (foot.min.y + foot.max.y) * 0.5;
+    let center = Vec2::new(mid_x, mid_z);
+    let half_w = (foot.max.x - foot.min.x) * 0.5;
+    let half_d = (foot.max.y - foot.min.y) * 0.5;
 
-    // West wall (inner min.x)
-    let gap_w = (foot.min.x - inner.min.x).max(0.0);
-    out.push(GuideSegment {
-        a: Vec2::new(foot.min.x, mid_z),
-        b: Vec2::new(inner.min.x, mid_z),
-        distance_m: gap_w,
-        kind: GuideKind::Wall,
-    });
-    // East wall
-    let gap_e = (inner.max.x - foot.max.x).max(0.0);
-    out.push(GuideSegment {
-        a: Vec2::new(foot.max.x, mid_z),
-        b: Vec2::new(inner.max.x, mid_z),
-        distance_m: gap_e,
-        kind: GuideKind::Wall,
-    });
-    // South wall (inner min.y = z)
-    let gap_s = (foot.min.y - inner.min.y).max(0.0);
-    out.push(GuideSegment {
-        a: Vec2::new(mid_x, foot.min.y),
-        b: Vec2::new(mid_x, inner.min.y),
-        distance_m: gap_s,
-        kind: GuideKind::Wall,
-    });
-    // North wall
-    let gap_n = (inner.max.y - foot.max.y).max(0.0);
-    out.push(GuideSegment {
-        a: Vec2::new(mid_x, foot.max.y),
-        b: Vec2::new(mid_x, inner.max.y),
-        distance_m: gap_n,
-        kind: GuideKind::Wall,
-    });
+    if layout_contains_point(center, rooms, plan_walls) {
+        let active_room = room_containing_point(center, rooms);
+        let use_plan = plan_walls.map(|w| !w.is_empty()).unwrap_or(false);
+        let cardinal_rays = [
+            (
+                domain::WallSide::West,
+                Vec2::new(foot.min.x, mid_z),
+                half_w,
+                Vec2::new(-1.0, 0.0),
+            ),
+            (
+                domain::WallSide::East,
+                Vec2::new(foot.max.x, mid_z),
+                half_w,
+                Vec2::new(1.0, 0.0),
+            ),
+            (
+                domain::WallSide::South,
+                Vec2::new(mid_x, foot.min.y),
+                half_d,
+                Vec2::new(0.0, -1.0),
+            ),
+            (
+                domain::WallSide::North,
+                Vec2::new(mid_x, foot.max.y),
+                half_d,
+                Vec2::new(0.0, 1.0),
+            ),
+        ];
+
+        if use_plan {
+            let walls = plan_walls.unwrap_or(&[]);
+            for (_, a, half_ext, ray_dir) in cardinal_rays {
+                let wall_hit = ray_nearest_walk_wall_hit(center, half_ext, ray_dir, walls);
+                if let Some(hit) = wall_hit {
+                    out.push(GuideSegment {
+                        a,
+                        b: hit.face_pt,
+                        distance_m: hit.dist_from_edge,
+                        kind: if hit.is_opening {
+                            GuideKind::RoomBoundary
+                        } else {
+                            GuideKind::Wall
+                        },
+                    });
+                }
+                // Also show an open-plan mathematical boundary if one lies strictly closer
+                // than the physical wall (e.g., entering an open hallway or kitchen zone).
+                if let Some((b_pt, b_dist)) =
+                    nearest_open_room_boundary(center, a, ray_dir, active_room, rooms)
+                {
+                    let strictly_before_wall = wall_hit
+                        .map(|h| b_dist + 0.25 < h.dist_from_edge)
+                        .unwrap_or(true);
+                    if strictly_before_wall {
+                        out.push(GuideSegment {
+                            a,
+                            b: b_pt,
+                            distance_m: b_dist,
+                            kind: GuideKind::RoomBoundary,
+                        });
+                    }
+                }
+            }
+        } else if let Some(room) = active_room {
+            let inner = room_inner_aabb(room);
+            for (side, a, _, ray_dir) in cardinal_rays {
+                let room_b = match side {
+                    domain::WallSide::West => Vec2::new(inner.min.x, mid_z),
+                    domain::WallSide::East => Vec2::new(inner.max.x, mid_z),
+                    domain::WallSide::South => Vec2::new(mid_x, inner.min.y),
+                    domain::WallSide::North => Vec2::new(mid_x, inner.max.y),
+                };
+                let raw_gap = (room_b - a).dot(ray_dir);
+                if raw_gap < -0.02 {
+                    continue;
+                }
+                let distance_m = raw_gap.max(0.0);
+                let is_open = room_side_is_open_at(room, side, center, rooms);
+                out.push(GuideSegment {
+                    a,
+                    b: a + ray_dir * distance_m,
+                    distance_m,
+                    kind: if is_open {
+                        GuideKind::RoomBoundary
+                    } else {
+                        GuideKind::Wall
+                    },
+                });
+            }
+        }
+    }
 
     // Best furniture gap on X and on Z among peers that face this piece.
     let mut best_x: Option<(f32, GuideSegment)> = None;
@@ -983,6 +1544,57 @@ pub fn measurement_guides(
                 if best_z.map(|(g, _)| gap < g).unwrap_or(true) {
                     best_z = Some((gap, seg));
                 }
+            }
+        }
+
+        if align_eps >= 0.0 {
+            let o_mid_x = (o.min.x + o.max.x) * 0.5;
+            let o_mid_z = (o.min.y + o.max.y) * 0.5;
+
+            let mut best_align_x: Option<(f32, GuideSegment)> = None;
+            for fx in [foot.min.x, foot.max.x, mid_x] {
+                for ox in [o.min.x, o.max.x, o_mid_x] {
+                    let ad = (fx - ox).abs();
+                    if ad <= align_eps && best_align_x.map(|(b, _)| ad < b).unwrap_or(true) {
+                        let z0 = foot.min.y.min(o.min.y);
+                        let z1 = foot.max.y.max(o.max.y);
+                        best_align_x = Some((
+                            ad,
+                            GuideSegment {
+                                a: Vec2::new(ox, z0),
+                                b: Vec2::new(ox, z1),
+                                distance_m: ad,
+                                kind: GuideKind::FurnitureAlignment,
+                            },
+                        ));
+                    }
+                }
+            }
+            if let Some((_, seg)) = best_align_x {
+                out.push(seg);
+            }
+
+            let mut best_align_z: Option<(f32, GuideSegment)> = None;
+            for fz in [foot.min.y, foot.max.y, mid_z] {
+                for oz in [o.min.y, o.max.y, o_mid_z] {
+                    let ad = (fz - oz).abs();
+                    if ad <= align_eps && best_align_z.map(|(b, _)| ad < b).unwrap_or(true) {
+                        let x0 = foot.min.x.min(o.min.x);
+                        let x1 = foot.max.x.max(o.max.x);
+                        best_align_z = Some((
+                            ad,
+                            GuideSegment {
+                                a: Vec2::new(x0, oz),
+                                b: Vec2::new(x1, oz),
+                                distance_m: ad,
+                                kind: GuideKind::FurnitureAlignment,
+                            },
+                        ));
+                    }
+                }
+            }
+            if let Some((_, seg)) = best_align_z {
+                out.push(seg);
             }
         }
     }
@@ -1359,5 +1971,303 @@ mod tests {
             std::slice::from_ref(&room),
             Some(&plan)
         ));
+    }
+
+    #[test]
+    fn guides_distinguish_wall_and_room_boundary_with_walk_walls() {
+        let living = Room::new(ProjectId::new(), "Living")
+            .with_dimensions(4.0, 4.0, 2.7)
+            .with_origin(0.0, 0.0);
+        let hallway = Room::new(ProjectId::new(), "Hallway")
+            .with_dimensions(2.0, 4.0, 2.7)
+            .with_origin(3.0, 0.0);
+        let rooms = [living.clone(), hallway];
+
+        // Exterior shell only; no physical wall on the shared East boundary of Living (x=2.0).
+        let plan = vec![
+            WalkWall {
+                start: Vec2::new(-2.0, -2.0),
+                end: Vec2::new(4.0, -2.0),
+                thickness: 0.2,
+                openings: Vec::new(),
+            },
+            WalkWall {
+                start: Vec2::new(-2.0, 2.0),
+                end: Vec2::new(4.0, 2.0),
+                thickness: 0.2,
+                openings: Vec::new(),
+            },
+            WalkWall {
+                start: Vec2::new(-2.0, -2.0),
+                end: Vec2::new(-2.0, 2.0),
+                thickness: 0.2,
+                openings: Vec::new(),
+            },
+            WalkWall {
+                start: Vec2::new(4.0, -2.0),
+                end: Vec2::new(4.0, 2.0),
+                thickness: 0.2,
+                openings: Vec::new(),
+            },
+        ];
+
+        let sofa = FurnitureInstance::new(
+            "sofa".into(),
+            living.id,
+            Vec3::new(1.0, 0.8, 1.0),
+            Vec3::new(0.0, 0.0, 0.0),
+        );
+        let guides = measurement_guides_with_context(&sofa, &rooms, Some(&plan), &[], 0.02);
+
+        // East direction (+X): should emit RoomBoundary to living inner max.x (1.85)
+        // AND Wall to the distant hallway exterior wall face (3.9).
+        let east_boundary = guides.iter().find(|g| {
+            g.kind == GuideKind::RoomBoundary && g.b.x > g.a.x && (g.a.y - g.b.y).abs() < 1e-4
+        });
+        assert!(
+            east_boundary.is_some(),
+            "expected RoomBoundary guide on open East side, got {guides:?}"
+        );
+        let east_wall = guides
+            .iter()
+            .find(|g| g.kind == GuideKind::Wall && g.b.x > g.a.x && (g.a.y - g.b.y).abs() < 1e-4)
+            .expect("expected distant East Wall guide");
+        assert!(
+            (east_wall.b.x - 3.9).abs() < 1e-3,
+            "expected East Wall hit at 3.9, got {}",
+            east_wall.b.x
+        );
+
+        // West direction (-X): physical wall is right at the room boundary, so only Wall, no RoomBoundary.
+        let west_boundary = guides.iter().find(|g| {
+            g.kind == GuideKind::RoomBoundary && g.b.x < g.a.x && (g.a.y - g.b.y).abs() < 1e-4
+        });
+        assert!(
+            west_boundary.is_none(),
+            "West side has physical wall, should not emit RoomBoundary"
+        );
+    }
+
+    #[test]
+    fn furniture_alignment_guides_emitted_when_edges_align() {
+        let room = Room::new(ProjectId::new(), "Align").with_dimensions(6.0, 6.0, 2.7);
+        let a = FurnitureInstance::new(
+            "sofa".into(),
+            room.id,
+            Vec3::new(1.0, 0.8, 1.0),
+            Vec3::new(-1.0, 0.0, 0.0),
+        );
+        // B has identical Z bounds [-0.5, 0.5] and its min.x (-0.51) is within 0.02 of A's max.x (-0.5).
+        let b = FurnitureInstance::new(
+            "table".into(),
+            room.id,
+            Vec3::new(1.0, 0.8, 1.0),
+            Vec3::new(1.0, 0.0, 0.01),
+        );
+        let guides = measurement_guides_with_context(
+            &a,
+            std::slice::from_ref(&room),
+            None,
+            std::slice::from_ref(&b),
+            0.05,
+        );
+        let align_guides: Vec<_> = guides
+            .iter()
+            .filter(|g| g.kind == GuideKind::FurnitureAlignment)
+            .collect();
+        assert!(
+            !align_guides.is_empty(),
+            "expected FurnitureAlignment guide when Z edges nearly align, got {guides:?}"
+        );
+        assert!(align_guides.iter().any(|g| g.distance_m <= 0.05));
+    }
+
+    #[test]
+    fn snap_to_walls_and_boundaries_respects_flags_and_plan_walls() {
+        let living = Room::new(ProjectId::new(), "Living")
+            .with_dimensions(4.0, 4.0, 2.7)
+            .with_origin(0.0, 0.0);
+        let hallway = Room::new(ProjectId::new(), "Hallway")
+            .with_dimensions(2.0, 4.0, 2.7)
+            .with_origin(3.0, 0.0);
+        let rooms = [living.clone(), hallway];
+
+        let plan = vec![WalkWall {
+            start: Vec2::new(-2.0, -2.0),
+            end: Vec2::new(-2.0, 2.0),
+            thickness: 0.2,
+            openings: Vec::new(),
+        }];
+
+        let half = Vec2::new(0.5, 0.5);
+        // Near West physical wall (face at -1.9 -> flush center at -1.4).
+        let near_west = Vec2::new(-1.35, 0.0);
+        let snapped_west = snap_to_walls_and_boundaries(
+            near_west,
+            half,
+            &rooms,
+            Some(living.id),
+            Some(&plan),
+            0.1,
+            true,
+            false,
+        );
+        assert!(
+            (snapped_west.x - (-1.4)).abs() < 1e-3,
+            "expected snap to physical wall at -1.4, got {}",
+            snapped_west.x
+        );
+
+        // Near open East room boundary (inner.max.x = 1.85 -> flush center at 1.35).
+        let near_east_boundary = Vec2::new(1.30, 0.0);
+        let not_snapped = snap_to_walls_and_boundaries(
+            near_east_boundary,
+            half,
+            &rooms,
+            Some(living.id),
+            Some(&plan),
+            0.1,
+            true,
+            false,
+        );
+        assert!(
+            (not_snapped.x - near_east_boundary.x).abs() < 1e-4,
+            "should not snap to open boundary when snap_room_boundaries is false"
+        );
+
+        let snapped_boundary = snap_to_walls_and_boundaries(
+            near_east_boundary,
+            half,
+            &rooms,
+            Some(living.id),
+            Some(&plan),
+            0.1,
+            true,
+            true,
+        );
+        assert!(
+            (snapped_boundary.x - 1.35).abs() < 1e-3,
+            "expected snap to open room boundary at 1.35, got {}",
+            snapped_boundary.x
+        );
+    }
+
+    #[test]
+    fn evaluate_room_with_plan_allows_open_shared_boundary() {
+        let living = Room::new(ProjectId::new(), "Living")
+            .with_dimensions(4.0, 4.0, 2.7)
+            .with_origin(0.0, 0.0);
+        let hallway = Room::new(ProjectId::new(), "Hallway")
+            .with_dimensions(2.0, 4.0, 2.7)
+            .with_origin(3.0, 0.0);
+        let rooms = [living.clone(), hallway];
+
+        let plan = vec![WalkWall {
+            start: Vec2::new(-2.0, -2.0),
+            end: Vec2::new(-2.0, 2.0),
+            thickness: 0.2,
+            openings: Vec::new(),
+        }];
+
+        // Placed across the open x=2.0 boundary between living and hallway.
+        let table = FurnitureInstance::new(
+            "table".into(),
+            living.id,
+            Vec3::new(1.0, 0.75, 1.0),
+            Vec3::new(2.0, 0.0, 0.0),
+        );
+        let warnings = evaluate_room_with_plan(
+            &living,
+            &rooms,
+            std::slice::from_ref(&table),
+            Some(&plan),
+        );
+        assert!(
+            warnings.is_empty(),
+            "open boundary should not trigger OutsideRoom or IntersectsWall, got {warnings:?}"
+        );
+    }
+
+    #[test]
+    fn guides_switch_rooms_stop_at_doorway_and_clear_outside_project() {
+        // Big Living room [0..7.45, 0..3.67] overlapping smaller Hallway [0..1.35, 2.29..6.27]
+        // plus Bedroom [3.51..7.45, 3.67..6.27] with a doorway on z=3.67.
+        let living = Room::new(ProjectId::new(), "Living")
+            .with_dimensions(7.45, 3.67, 2.5)
+            .with_origin(3.725, 1.835);
+        let hallway = Room::new(ProjectId::new(), "Hallway")
+            .with_dimensions(1.35, 3.98, 2.5)
+            .with_origin(0.675, 4.28);
+        let bedroom = Room::new(ProjectId::new(), "Bedroom")
+            .with_dimensions(3.94, 2.6, 2.5)
+            .with_origin(5.48, 4.97);
+        let rooms = [living.clone(), hallway.clone(), bedroom.clone()];
+
+        let plan = vec![
+            WalkWall {
+                start: Vec2::new(0.0, 0.0),
+                end: Vec2::new(7.45, 0.0),
+                thickness: 0.24,
+                openings: Vec::new(),
+            },
+            WalkWall {
+                start: Vec2::new(0.0, 6.27),
+                end: Vec2::new(7.45, 6.27),
+                thickness: 0.24,
+                openings: Vec::new(),
+            },
+            WalkWall {
+                start: Vec2::new(3.51, 3.67),
+                end: Vec2::new(7.45, 3.67),
+                thickness: 0.12,
+                openings: vec![OpeningSpan {
+                    along: 0.25,
+                    width: 0.8,
+                    sill: 0.0,
+                    height: 2.0,
+                }],
+            },
+        ];
+
+        // 1. In overlap zone (0.7, 3.0), room_containing_point picks the smaller Hallway, not Living.
+        let picked = room_containing_point(Vec2::new(0.7, 3.0), &rooms).expect("room at 0.7, 3.0");
+        assert_eq!(picked.id, hallway.id);
+
+        // 2. In Bedroom aligned with the doorway (x = 4.1, z = 4.8), South guide stops at z~3.67 doorway
+        // as RoomBoundary instead of shooting to Living South wall at z=0.0.
+        let chair_in_bedroom = FurnitureInstance::new(
+            "chair".into(),
+            living.id,
+            Vec3::new(0.8, 0.8, 0.8),
+            Vec3::new(4.1, 0.0, 4.8),
+        );
+        let bedroom_guides =
+            measurement_guides_with_context(&chair_in_bedroom, &rooms, Some(&plan), &[], 0.02);
+        let south_guides: Vec<_> = bedroom_guides
+            .iter()
+            .filter(|g| g.b.y < g.a.y && (g.a.x - g.b.x).abs() < 1e-4)
+            .collect();
+        assert!(!south_guides.is_empty());
+        for sg in south_guides {
+            assert!(
+                sg.b.y > 3.5,
+                "South guide in Bedroom must not shoot to Living South wall (z=0), got {sg:?}"
+            );
+        }
+
+        // 3. Outside the project footprint (e.g. x = 10.0, z = 2.0 or x = 0.6, z = -2.0):
+        // no Wall or RoomBoundary guides are emitted (never stuck at 0 cm).
+        let chair_outside = FurnitureInstance::new(
+            "chair".into(),
+            living.id,
+            Vec3::new(0.9, 0.9, 0.9),
+            Vec3::new(0.6, 0.0, -2.0),
+        );
+        let outside_guides =
+            measurement_guides_with_context(&chair_outside, &rooms, Some(&plan), &[], 0.02);
+        assert!(
+            outside_guides.is_empty(),
+            "expected no room/wall guides when furniture is outside the project, got {outside_guides:?}"
+        );
     }
 }

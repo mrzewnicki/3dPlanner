@@ -6,7 +6,9 @@ use furniture::{ComplexityLevel, CompositeRecipe, FurnitureCategory, FurnitureDe
 use serde::Deserialize;
 use std::path::Path;
 
-use crate::project_io::{PersistState, document_from_workspace};
+use crate::project_io::PersistState;
+#[cfg(target_arch = "wasm32")]
+use crate::project_io::document_from_workspace;
 use crate::workflow::WorkflowState;
 use crate::workspace::{PlanSolidGeometry, Workspace};
 use floorplan::PlanSolidWall;
@@ -55,7 +57,9 @@ pub struct AiUiState {
     pub last_import_warnings: String,
     pub pending_definition: Option<FurnitureDefinition>,
     pub poll_timer: f32,
+    #[allow(dead_code)]
     pub floor_poll_in_flight: bool,
+    #[allow(dead_code)]
     pub furniture_poll_in_flight: bool,
     /// Furnish AI / import dialog visibility.
     pub ai_dialog_open: bool,
