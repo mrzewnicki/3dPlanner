@@ -670,6 +670,8 @@ fn category_default_height_m(cat: FurnitureCategory) -> f32 {
         FurnitureCategory::Sleeping => 0.90,
         FurnitureCategory::Storage => 1.65,
         FurnitureCategory::Media => 0.55,
+        FurnitureCategory::Kitchen => 0.90,
+        FurnitureCategory::Bathroom => 0.85,
     }
 }
 

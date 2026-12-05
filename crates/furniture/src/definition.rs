@@ -15,9 +15,22 @@ pub enum FurnitureCategory {
     Storage,
     Desk,
     Media,
+    Kitchen,
+    Bathroom,
 }
 
 impl FurnitureCategory {
+    pub const ALL: [Self; 8] = [
+        Self::Seating,
+        Self::Table,
+        Self::Sleeping,
+        Self::Storage,
+        Self::Desk,
+        Self::Media,
+        Self::Kitchen,
+        Self::Bathroom,
+    ];
+
     pub fn label(self) -> &'static str {
         match self {
             Self::Seating => "Seating",
@@ -26,6 +39,8 @@ impl FurnitureCategory {
             Self::Storage => "Storage",
             Self::Desk => "Desk",
             Self::Media => "Media",
+            Self::Kitchen => "Kitchen",
+            Self::Bathroom => "Bathroom",
         }
     }
 }
@@ -139,6 +154,16 @@ pub enum CompositeRecipe {
     TvStand,
     DiningChair,
     OfficeChair,
+    KitchenCounter,
+    KitchenSink,
+    Fridge,
+    Stove,
+    KitchenIsland,
+    Bathtub,
+    Shower,
+    BathroomVanity,
+    Toilet,
+    WashingMachine,
 }
 
 /// Catalog entry. Dimensions are default sizes in meters (width X, height Y, depth Z).

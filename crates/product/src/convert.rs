@@ -83,6 +83,27 @@ fn recipe_for_category(cat: FurnitureCategory, name: &str) -> CompositeRecipe {
         FurnitureCategory::Storage => CompositeRecipe::Cabinet,
         FurnitureCategory::Desk => CompositeRecipe::Desk,
         FurnitureCategory::Media => CompositeRecipe::TvStand,
+        FurnitureCategory::Kitchen if n.contains("fridge") || n.contains("refrigerator") => {
+            CompositeRecipe::Fridge
+        }
+        FurnitureCategory::Kitchen
+            if n.contains("stove") || n.contains("oven") || n.contains("cook") =>
+        {
+            CompositeRecipe::Stove
+        }
+        FurnitureCategory::Kitchen if n.contains("sink") => CompositeRecipe::KitchenSink,
+        FurnitureCategory::Kitchen if n.contains("island") => CompositeRecipe::KitchenIsland,
+        FurnitureCategory::Kitchen => CompositeRecipe::KitchenCounter,
+        FurnitureCategory::Bathroom if n.contains("tub") || n.contains("bath") && !n.contains("vanity") && !n.contains("cabinet") => {
+            CompositeRecipe::Bathtub
+        }
+        FurnitureCategory::Bathroom if n.contains("shower") => CompositeRecipe::Shower,
+        FurnitureCategory::Bathroom if n.contains("toilet") || n.contains("wc") => {
+            CompositeRecipe::Toilet
+        }
+        FurnitureCategory::Bathroom if n.contains("wash") => CompositeRecipe::WashingMachine,
+        FurnitureCategory::Bathroom if n.contains("cabinet") => CompositeRecipe::Cabinet,
+        FurnitureCategory::Bathroom => CompositeRecipe::BathroomVanity,
     }
 }
 

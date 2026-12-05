@@ -422,7 +422,26 @@ fn infer_category(info: &mut ProductInfo) {
 }
 
 pub fn category_from_text(blob: &str) -> FurnitureCategory {
-    if blob.contains("sofa")
+    if blob.contains("bathtub")
+        || blob.contains("shower")
+        || blob.contains("toilet")
+        || blob.contains("vanity")
+        || blob.contains("washing machine")
+        || blob.contains("washer")
+        || blob.contains("bathroom")
+    {
+        FurnitureCategory::Bathroom
+    } else if blob.contains("fridge")
+        || blob.contains("refrigerator")
+        || blob.contains("stove")
+        || blob.contains("oven")
+        || blob.contains("cooktop")
+        || blob.contains("kitchen")
+        || blob.contains("sink")
+        || blob.contains("countertop")
+    {
+        FurnitureCategory::Kitchen
+    } else if blob.contains("sofa")
         || blob.contains("armchair")
         || blob.contains("chair")
         || blob.contains("seat")

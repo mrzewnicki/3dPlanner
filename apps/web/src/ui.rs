@@ -1600,14 +1600,7 @@ fn furnish_library_dialog(
             .width(100.0)
             .show_ui(ui, |ui| {
                 ui.selectable_value(&mut workflow.library_filter_category, None, "All");
-                for cat in [
-                    FurnitureCategory::Seating,
-                    FurnitureCategory::Table,
-                    FurnitureCategory::Sleeping,
-                    FurnitureCategory::Storage,
-                    FurnitureCategory::Desk,
-                    FurnitureCategory::Media,
-                ] {
+                for cat in FurnitureCategory::ALL {
                     ui.selectable_value(
                         &mut workflow.library_filter_category,
                         Some(cat),
@@ -2031,14 +2024,7 @@ fn draw_ai_source_gpt_step(
         egui::ComboBox::from_id_salt("ai_manual_category")
             .selected_text(format!("Category: {}", ai.manual_category.label()))
             .show_ui(ui, |ui| {
-                for cat in [
-                    FurnitureCategory::Seating,
-                    FurnitureCategory::Table,
-                    FurnitureCategory::Sleeping,
-                    FurnitureCategory::Storage,
-                    FurnitureCategory::Desk,
-                    FurnitureCategory::Media,
-                ] {
+                for cat in FurnitureCategory::ALL {
                     ui.selectable_value(&mut ai.manual_category, cat, cat.label());
                 }
             });
@@ -2263,14 +2249,7 @@ fn draw_local_image3d_section(
         egui::ComboBox::from_id_salt("image3d_category")
             .selected_text(format!("Category: {}", image3d.category.label()))
             .show_ui(ui, |ui| {
-                for cat in [
-                    FurnitureCategory::Seating,
-                    FurnitureCategory::Table,
-                    FurnitureCategory::Sleeping,
-                    FurnitureCategory::Storage,
-                    FurnitureCategory::Desk,
-                    FurnitureCategory::Media,
-                ] {
+                for cat in FurnitureCategory::ALL {
                     ui.selectable_value(&mut image3d.category, cat, cat.label());
                 }
             });

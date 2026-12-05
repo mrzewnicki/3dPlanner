@@ -95,11 +95,11 @@ Given a furniture photo, return ONLY valid JSON (no markdown) matching:
 {
   "id": string (snake_case slug),
   "name": string,
-  "category": "seating"|"table"|"sleeping"|"storage"|"desk"|"media",
+  "category": "seating"|"table"|"sleeping"|"storage"|"desk"|"media"|"kitchen"|"bathroom",
   "width": number (meters, X),
   "height": number (meters, Y),
   "depth": number (meters, Z),
-  "recipe": "sofa"|"armchair"|"bed"|"dining_table"|"coffee_table"|"desk"|"wardrobe"|"cabinet"|"bookshelf"|"tv_stand"|"dining_chair"|"office_chair"|null,
+  "recipe": "sofa"|"armchair"|"bed"|"dining_table"|"coffee_table"|"desk"|"wardrobe"|"cabinet"|"bookshelf"|"tv_stand"|"dining_chair"|"office_chair"|"kitchen_counter"|"kitchen_sink"|"fridge"|"stove"|"kitchen_island"|"bathtub"|"shower"|"bathroom_vanity"|"toilet"|"washing_machine"|null,
   "color": [r,g,b] each 0-1,
   "roughness": number 0-1,
   "complexity": "low"|"medium"|"high",
@@ -112,6 +112,6 @@ pub const FURNITURE_USER: &str =
 
 pub const GEOMETRY_SYSTEM: &str = r#"You map furniture descriptions to procedural recipes.
 Return ONLY JSON: { "recipe": <CompositeRecipe>, "complexity": "low"|"medium"|"high", "notes": [string] }
-CompositeRecipe one of: sofa, armchair, bed, dining_table, coffee_table, desk, wardrobe, cabinet, bookshelf, tv_stand, dining_chair, office_chair."#;
+CompositeRecipe one of: sofa, armchair, bed, dining_table, coffee_table, desk, wardrobe, cabinet, bookshelf, tv_stand, dining_chair, office_chair, kitchen_counter, kitchen_sink, fridge, stove, kitchen_island, bathtub, shower, bathroom_vanity, toilet, washing_machine."#;
 
 pub const GEOMETRY_USER_PREFIX: &str = "Choose a procedural recipe for: ";

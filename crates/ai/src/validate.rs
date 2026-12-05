@@ -218,6 +218,8 @@ fn default_recipe_for_category(cat: FurnitureCategory) -> CompositeRecipe {
         FurnitureCategory::Storage => CompositeRecipe::Cabinet,
         FurnitureCategory::Desk => CompositeRecipe::Desk,
         FurnitureCategory::Media => CompositeRecipe::TvStand,
+        FurnitureCategory::Kitchen => CompositeRecipe::KitchenCounter,
+        FurnitureCategory::Bathroom => CompositeRecipe::BathroomVanity,
     }
 }
 

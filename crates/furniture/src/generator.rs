@@ -110,6 +110,16 @@ fn build_recipe(
         CompositeRecipe::TvStand => tv_stand(w, h, d, detail),
         CompositeRecipe::DiningChair => dining_chair(w, h, d, detail),
         CompositeRecipe::OfficeChair => office_chair(w, h, d, detail),
+        CompositeRecipe::KitchenCounter => kitchen_counter(w, h, d, detail, high),
+        CompositeRecipe::KitchenSink => kitchen_sink(w, h, d, detail, high),
+        CompositeRecipe::Fridge => fridge(w, h, d, detail, high),
+        CompositeRecipe::Stove => stove(w, h, d, detail, high),
+        CompositeRecipe::KitchenIsland => kitchen_island(w, h, d, detail, high),
+        CompositeRecipe::Bathtub => bathtub(w, h, d, detail, high),
+        CompositeRecipe::Shower => shower(w, h, d, detail, high),
+        CompositeRecipe::BathroomVanity => bathroom_vanity(w, h, d, detail, high),
+        CompositeRecipe::Toilet => toilet(w, h, d, detail, high),
+        CompositeRecipe::WashingMachine => washing_machine(w, h, d, detail, high),
     }
 }
 
@@ -378,6 +388,286 @@ fn office_chair(w: f32, h: f32, d: f32, detail: bool) -> MeshData {
     m
 }
 
+fn kitchen_counter(w: f32, h: f32, d: f32, detail: bool, high: bool) -> MeshData {
+    let mut m = MeshData::new();
+    // Recessed plinth / toe-kick
+    part(&mut m, w, h, d, 0.02, 0.0, 0.10, 0.98, 0.10, 0.98);
+    // Cabinet carcass
+    part(&mut m, w, h, d, 0.01, 0.10, 0.04, 0.99, 0.90, 1.0);
+    // Overhanging countertop slab
+    part(&mut m, w, h, d, 0.0, 0.90, 0.0, 1.0, 0.96, 1.0);
+    // Rear backsplash lip
+    part(&mut m, w, h, d, 0.0, 0.96, 0.93, 1.0, 1.0, 1.0);
+    if detail {
+        // Two cabinet door panels on front (-Z)
+        part(&mut m, w, h, d, 0.03, 0.13, 0.01, 0.49, 0.72, 0.04);
+        part(&mut m, w, h, d, 0.51, 0.13, 0.01, 0.97, 0.72, 0.04);
+        // Top drawer fronts
+        part(&mut m, w, h, d, 0.03, 0.74, 0.01, 0.49, 0.88, 0.04);
+        part(&mut m, w, h, d, 0.51, 0.74, 0.01, 0.97, 0.88, 0.04);
+    }
+    if high {
+        // Handles
+        part(&mut m, w, h, d, 0.20, 0.80, 0.0, 0.32, 0.83, 0.02);
+        part(&mut m, w, h, d, 0.68, 0.80, 0.0, 0.80, 0.83, 0.02);
+        part(&mut m, w, h, d, 0.44, 0.52, 0.0, 0.47, 0.66, 0.02);
+        part(&mut m, w, h, d, 0.53, 0.52, 0.0, 0.56, 0.66, 0.02);
+    }
+    m
+}
+
+fn kitchen_sink(w: f32, h: f32, d: f32, detail: bool, high: bool) -> MeshData {
+    let mut m = MeshData::new();
+    // Recessed plinth
+    part(&mut m, w, h, d, 0.02, 0.0, 0.10, 0.98, 0.09, 0.98);
+    // Lower cabinet body (up to basin bottom)
+    part(&mut m, w, h, d, 0.01, 0.09, 0.04, 0.99, 0.64, 1.0);
+    // Upper surround walls around recessed sink basin
+    part(&mut m, w, h, d, 0.0, 0.64, 0.0, 0.14, 0.86, 1.0);
+    part(&mut m, w, h, d, 0.86, 0.64, 0.0, 1.0, 0.86, 1.0);
+    part(&mut m, w, h, d, 0.14, 0.64, 0.0, 0.86, 0.86, 0.15);
+    part(&mut m, w, h, d, 0.14, 0.64, 0.80, 0.86, 0.86, 1.0);
+    // Faucet base & tall neck at rear of sink (+Z)
+    part(&mut m, w, h, d, 0.46, 0.86, 0.83, 0.54, 1.0, 0.90);
+    part(&mut m, w, h, d, 0.46, 0.95, 0.62, 0.54, 1.0, 0.86);
+    if detail {
+        // Under-sink cabinet doors
+        part(&mut m, w, h, d, 0.04, 0.12, 0.01, 0.48, 0.61, 0.04);
+        part(&mut m, w, h, d, 0.52, 0.12, 0.01, 0.96, 0.61, 0.04);
+    }
+    if high {
+        // Sink divider or drain board ribs + door handles
+        part(&mut m, w, h, d, 0.43, 0.44, 0.0, 0.46, 0.56, 0.02);
+        part(&mut m, w, h, d, 0.54, 0.44, 0.0, 0.57, 0.56, 0.02);
+        part(&mut m, w, h, d, 0.55, 0.88, 0.84, 0.63, 0.91, 0.88);
+    }
+    m
+}
+
+fn fridge(w: f32, h: f32, d: f32, detail: bool, high: bool) -> MeshData {
+    let mut m = MeshData::new();
+    // Leveling feet
+    part(&mut m, w, h, d, 0.05, 0.0, 0.06, 0.18, 0.03, 0.18);
+    part(&mut m, w, h, d, 0.82, 0.0, 0.06, 0.95, 0.03, 0.18);
+    part(&mut m, w, h, d, 0.05, 0.0, 0.82, 0.18, 0.03, 0.94);
+    part(&mut m, w, h, d, 0.82, 0.0, 0.82, 0.95, 0.03, 0.94);
+    // Main insulated cabinet
+    part(&mut m, w, h, d, 0.0, 0.03, 0.08, 1.0, 1.0, 1.0);
+    // Lower freezer door (-Z front)
+    part(&mut m, w, h, d, 0.01, 0.04, 0.02, 0.99, 0.36, 0.08);
+    // Upper refrigerator door (-Z front)
+    part(&mut m, w, h, d, 0.01, 0.38, 0.02, 0.99, 0.99, 0.08);
+    if detail {
+        // Vertical handles on left side of doors
+        part(&mut m, w, h, d, 0.06, 0.44, 0.0, 0.11, 0.86, 0.03);
+        part(&mut m, w, h, d, 0.06, 0.12, 0.0, 0.11, 0.31, 0.03);
+    }
+    if high {
+        // Top hinge cap & dispenser recess accent
+        part(&mut m, w, h, d, 0.78, 0.98, 0.03, 0.96, 1.0, 0.18);
+        part(&mut m, w, h, d, 0.62, 0.56, 0.01, 0.86, 0.72, 0.03);
+    }
+    m
+}
+
+fn stove(w: f32, h: f32, d: f32, detail: bool, high: bool) -> MeshData {
+    let mut m = MeshData::new();
+    // Feet
+    part(&mut m, w, h, d, 0.04, 0.0, 0.06, 0.16, 0.05, 0.18);
+    part(&mut m, w, h, d, 0.84, 0.0, 0.06, 0.96, 0.05, 0.18);
+    part(&mut m, w, h, d, 0.04, 0.0, 0.82, 0.16, 0.05, 0.94);
+    part(&mut m, w, h, d, 0.84, 0.0, 0.82, 0.96, 0.05, 0.94);
+    // Range body
+    part(&mut m, w, h, d, 0.0, 0.05, 0.05, 1.0, 0.92, 1.0);
+    // Cooktop slab
+    part(&mut m, w, h, d, 0.0, 0.92, 0.02, 1.0, 0.96, 1.0);
+    // Rear guard lip
+    part(&mut m, w, h, d, 0.0, 0.96, 0.92, 1.0, 1.0, 1.0);
+    // 4 burners on cooktop
+    part(&mut m, w, h, d, 0.14, 0.96, 0.16, 0.40, 0.99, 0.42);
+    part(&mut m, w, h, d, 0.60, 0.96, 0.16, 0.86, 0.99, 0.42);
+    part(&mut m, w, h, d, 0.14, 0.96, 0.54, 0.40, 0.99, 0.80);
+    part(&mut m, w, h, d, 0.60, 0.96, 0.54, 0.86, 0.99, 0.80);
+    if detail {
+        // Oven door frame + handle bar
+        part(&mut m, w, h, d, 0.06, 0.16, 0.02, 0.94, 0.78, 0.05);
+        part(&mut m, w, h, d, 0.14, 0.72, 0.0, 0.86, 0.76, 0.03);
+    }
+    if high {
+        // Oven window + control knobs along front strip
+        part(&mut m, w, h, d, 0.18, 0.26, 0.01, 0.82, 0.64, 0.03);
+        for kx in [0.16_f32, 0.32, 0.48, 0.64, 0.80] {
+            part(&mut m, w, h, d, kx, 0.83, 0.01, kx + 0.05, 0.88, 0.05);
+        }
+    }
+    m
+}
+
+fn kitchen_island(w: f32, h: f32, d: f32, detail: bool, high: bool) -> MeshData {
+    let mut m = MeshData::new();
+    // Waterfall side panels reaching floor
+    part(&mut m, w, h, d, 0.0, 0.0, 0.02, 0.05, 0.92, 0.98);
+    part(&mut m, w, h, d, 0.95, 0.0, 0.02, 1.0, 0.92, 0.98);
+    // Base cabinet block (recessed on +Z side for barstool overhang)
+    part(&mut m, w, h, d, 0.05, 0.0, 0.04, 0.95, 0.92, 0.74);
+    // Thick overhanging island countertop
+    part(&mut m, w, h, d, 0.0, 0.92, 0.0, 1.0, 1.0, 1.0);
+    if detail {
+        // Three cabinet bays on working side (-Z)
+        part(&mut m, w, h, d, 0.07, 0.10, 0.01, 0.35, 0.72, 0.04);
+        part(&mut m, w, h, d, 0.37, 0.10, 0.01, 0.63, 0.72, 0.04);
+        part(&mut m, w, h, d, 0.65, 0.10, 0.01, 0.93, 0.72, 0.04);
+        // Top drawer band
+        part(&mut m, w, h, d, 0.07, 0.75, 0.01, 0.93, 0.89, 0.04);
+    }
+    if high {
+        // Drawer pulls
+        for hx in [0.17_f32, 0.46, 0.75] {
+            part(&mut m, w, h, d, hx, 0.80, 0.0, hx + 0.08, 0.84, 0.02);
+        }
+    }
+    m
+}
+
+fn bathtub(w: f32, h: f32, d: f32, detail: bool, high: bool) -> MeshData {
+    let mut m = MeshData::new();
+    // Tub bottom base
+    part(&mut m, w, h, d, 0.02, 0.0, 0.03, 0.98, 0.22, 0.97);
+    // Four perimeter tub walls forming an open basin
+    part(&mut m, w, h, d, 0.0, 0.22, 0.0, 0.10, 0.88, 1.0);
+    part(&mut m, w, h, d, 0.90, 0.22, 0.0, 1.0, 0.88, 1.0);
+    part(&mut m, w, h, d, 0.10, 0.22, 0.0, 0.90, 0.88, 0.12);
+    part(&mut m, w, h, d, 0.10, 0.22, 0.88, 0.90, 0.88, 1.0);
+    // Faucet pillar + spout on +X rim end
+    part(&mut m, w, h, d, 0.91, 0.88, 0.44, 0.97, 1.0, 0.56);
+    part(&mut m, w, h, d, 0.82, 0.94, 0.46, 0.92, 1.0, 0.54);
+    if detail {
+        // Rolled outer rim lip
+        part(&mut m, w, h, d, 0.0, 0.82, 0.0, 1.0, 0.89, 0.13);
+        part(&mut m, w, h, d, 0.0, 0.82, 0.87, 1.0, 0.89, 1.0);
+    }
+    if high {
+        // Sloped headrest cushion on -X end
+        part(&mut m, w, h, d, 0.04, 0.72, 0.22, 0.16, 0.92, 0.78);
+    }
+    m
+}
+
+fn shower(w: f32, h: f32, d: f32, detail: bool, high: bool) -> MeshData {
+    let mut m = MeshData::new();
+    // Low shower tray with perimeter curb
+    part(&mut m, w, h, d, 0.0, 0.0, 0.0, 1.0, 0.05, 1.0);
+    part(&mut m, w, h, d, 0.0, 0.05, 0.0, 1.0, 0.08, 0.07);
+    part(&mut m, w, h, d, 0.0, 0.05, 0.93, 1.0, 0.08, 1.0);
+    part(&mut m, w, h, d, 0.0, 0.05, 0.07, 0.07, 0.08, 0.93);
+    part(&mut m, w, h, d, 0.93, 0.05, 0.07, 1.0, 0.08, 0.93);
+    // Back wall panel (+Z) and side wall panel (+X)
+    part(&mut m, w, h, d, 0.0, 0.08, 0.95, 1.0, 1.0, 1.0);
+    part(&mut m, w, h, d, 0.95, 0.08, 0.0, 1.0, 1.0, 0.95);
+    // Front/left glass enclosure frame posts & top rail (-X and -Z)
+    part(&mut m, w, h, d, 0.0, 0.08, 0.0, 0.05, 1.0, 0.05);
+    part(&mut m, w, h, d, 0.0, 0.96, 0.0, 1.0, 1.0, 0.05);
+    part(&mut m, w, h, d, 0.0, 0.96, 0.05, 0.05, 1.0, 0.95);
+    if detail {
+        // Shower riser column on back wall + overhead rain head
+        part(&mut m, w, h, d, 0.47, 0.42, 0.90, 0.53, 0.94, 0.95);
+        part(&mut m, w, h, d, 0.36, 0.91, 0.64, 0.64, 0.94, 0.90);
+        // Glass door vertical mullion & handle
+        part(&mut m, w, h, d, 0.48, 0.08, 0.01, 0.51, 0.96, 0.04);
+    }
+    if high {
+        part(&mut m, w, h, d, 0.42, 0.44, 0.0, 0.45, 0.58, 0.03);
+        part(&mut m, w, h, d, 0.38, 0.46, 0.88, 0.62, 0.50, 0.94);
+    }
+    m
+}
+
+fn bathroom_vanity(w: f32, h: f32, d: f32, detail: bool, high: bool) -> MeshData {
+    let mut m = MeshData::new();
+    // Corner legs reaching floor
+    part(&mut m, w, h, d, 0.02, 0.0, 0.04, 0.10, 0.18, 0.14);
+    part(&mut m, w, h, d, 0.90, 0.0, 0.04, 0.98, 0.18, 0.14);
+    part(&mut m, w, h, d, 0.02, 0.0, 0.86, 0.10, 0.18, 0.96);
+    part(&mut m, w, h, d, 0.90, 0.0, 0.86, 0.98, 0.18, 0.96);
+    // Floating-style vanity cabinet body
+    part(&mut m, w, h, d, 0.01, 0.18, 0.03, 0.99, 0.74, 1.0);
+    // Integrated ceramic basin surround rims
+    part(&mut m, w, h, d, 0.0, 0.74, 0.0, 0.14, 0.86, 1.0);
+    part(&mut m, w, h, d, 0.86, 0.74, 0.0, 1.0, 0.86, 1.0);
+    part(&mut m, w, h, d, 0.14, 0.74, 0.0, 0.86, 0.86, 0.16);
+    part(&mut m, w, h, d, 0.14, 0.74, 0.78, 0.86, 0.86, 1.0);
+    // Basin mixer tap at rear (+Z)
+    part(&mut m, w, h, d, 0.46, 0.86, 0.80, 0.54, 1.0, 0.90);
+    part(&mut m, w, h, d, 0.46, 0.94, 0.62, 0.54, 1.0, 0.84);
+    if detail {
+        // Two wide vanity drawers on front (-Z)
+        part(&mut m, w, h, d, 0.04, 0.21, 0.0, 0.96, 0.45, 0.03);
+        part(&mut m, w, h, d, 0.04, 0.48, 0.0, 0.96, 0.72, 0.03);
+    }
+    if high {
+        // Recessed horizontal drawer pulls
+        part(&mut m, w, h, d, 0.32, 0.41, 0.0, 0.68, 0.44, 0.02);
+        part(&mut m, w, h, d, 0.32, 0.68, 0.0, 0.68, 0.71, 0.02);
+    }
+    m
+}
+
+fn toilet(w: f32, h: f32, d: f32, detail: bool, high: bool) -> MeshData {
+    let mut m = MeshData::new();
+    // Ceramic pedestal foot
+    part(&mut m, w, h, d, 0.20, 0.0, 0.16, 0.80, 0.42, 0.92);
+    // Forward bowl (-Z front)
+    part(&mut m, w, h, d, 0.06, 0.34, 0.0, 0.94, 0.50, 0.72);
+    // Seat & lid rim
+    part(&mut m, w, h, d, 0.04, 0.50, 0.02, 0.96, 0.55, 0.68);
+    // Rear cistern / water tank (+Z back)
+    part(&mut m, w, h, d, 0.02, 0.46, 0.66, 0.98, 0.94, 1.0);
+    // Cistern lid
+    part(&mut m, w, h, d, 0.0, 0.94, 0.64, 1.0, 0.98, 1.0);
+    // Dual-flush button on top
+    part(&mut m, w, h, d, 0.38, 0.98, 0.78, 0.62, 1.0, 0.88);
+    if detail {
+        // Recessed bowl cavity rim (front/sides/back around bowl top)
+        part(&mut m, w, h, d, 0.12, 0.55, 0.06, 0.88, 0.57, 0.18);
+        part(&mut m, w, h, d, 0.12, 0.55, 0.52, 0.88, 0.57, 0.64);
+    }
+    if high {
+        part(&mut m, w, h, d, 0.12, 0.55, 0.18, 0.24, 0.57, 0.52);
+        part(&mut m, w, h, d, 0.76, 0.55, 0.18, 0.88, 0.57, 0.52);
+    }
+    m
+}
+
+fn washing_machine(w: f32, h: f32, d: f32, detail: bool, high: bool) -> MeshData {
+    let mut m = MeshData::new();
+    // Leveling feet
+    part(&mut m, w, h, d, 0.05, 0.0, 0.08, 0.18, 0.03, 0.20);
+    part(&mut m, w, h, d, 0.82, 0.0, 0.08, 0.95, 0.03, 0.20);
+    part(&mut m, w, h, d, 0.05, 0.0, 0.80, 0.18, 0.03, 0.92);
+    part(&mut m, w, h, d, 0.82, 0.0, 0.80, 0.95, 0.03, 0.92);
+    // Main appliance cabinet + top worktop
+    part(&mut m, w, h, d, 0.0, 0.03, 0.06, 1.0, 0.96, 1.0);
+    part(&mut m, w, h, d, 0.0, 0.96, 0.04, 1.0, 1.0, 1.0);
+    // Front drum door bezel ring (-Z front)
+    part(&mut m, w, h, d, 0.20, 0.22, 0.0, 0.80, 0.30, 0.06);
+    part(&mut m, w, h, d, 0.20, 0.66, 0.0, 0.80, 0.74, 0.06);
+    part(&mut m, w, h, d, 0.20, 0.30, 0.0, 0.28, 0.66, 0.06);
+    part(&mut m, w, h, d, 0.72, 0.30, 0.0, 0.80, 0.66, 0.06);
+    if detail {
+        // Control panel fascia + rotary program dial
+        part(&mut m, w, h, d, 0.02, 0.82, 0.02, 0.98, 0.95, 0.06);
+        part(&mut m, w, h, d, 0.44, 0.85, 0.0, 0.56, 0.93, 0.03);
+        // Detergent drawer inset on top-left
+        part(&mut m, w, h, d, 0.05, 0.84, 0.01, 0.34, 0.93, 0.03);
+    }
+    if high {
+        // Recessed drum glass center + door handle tab
+        part(&mut m, w, h, d, 0.28, 0.30, 0.03, 0.72, 0.66, 0.06);
+        part(&mut m, w, h, d, 0.73, 0.44, 0.0, 0.79, 0.54, 0.02);
+    }
+    m
+}
+
 /// Thin axis-aligned frame at the exact bounding box so size is authoritative.
 fn ensure_bbox_frame(mesh: &mut MeshData, w: f32, h: f32, d: f32) {
     let t = 0.002_f32;
@@ -425,6 +715,40 @@ mod tests {
             );
             assert!((size.z - def.dimensions.z).abs() < 0.05, "{} depth", def.id);
             assert!(min.y.abs() < 0.05, "{} not on floor", def.id);
+
+            // Verify frameless mesh sits on floor and is non-empty; Kitchen/Bathroom recipes also fill full bounds
+            let body_mesh =
+                FurnitureGenerator::generate_sized_with_frame(&def, def.dimensions, false).unwrap();
+            let (bmin, bmax) = body_mesh.bounds().unwrap();
+            let bsize = bmax - bmin;
+            assert!(bmin.y.abs() < 0.05, "{} frameless not on floor", def.id);
+            if matches!(
+                def.category,
+                crate::definition::FurnitureCategory::Kitchen
+                    | crate::definition::FurnitureCategory::Bathroom
+            ) {
+                assert!(
+                    (bsize.x - def.dimensions.x).abs() < 0.05,
+                    "{} frameless width {} vs {}",
+                    def.id,
+                    bsize.x,
+                    def.dimensions.x
+                );
+                assert!(
+                    (bsize.y - def.dimensions.y).abs() < 0.05,
+                    "{} frameless height {} vs {}",
+                    def.id,
+                    bsize.y,
+                    def.dimensions.y
+                );
+                assert!(
+                    (bsize.z - def.dimensions.z).abs() < 0.05,
+                    "{} frameless depth {} vs {}",
+                    def.id,
+                    bsize.z,
+                    def.dimensions.z
+                );
+            }
         }
     }
 

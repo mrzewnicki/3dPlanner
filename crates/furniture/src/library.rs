@@ -15,6 +15,21 @@ fn fabric(color: [f32; 3]) -> MaterialSpec {
 fn metal() -> MaterialSpec {
     MaterialSpec::metal("metal", [0.35, 0.35, 0.38], 0.35)
 }
+fn stainless() -> MaterialSpec {
+    MaterialSpec::metal("stainless_steel", [0.74, 0.76, 0.79], 0.28)
+}
+fn ceramic() -> MaterialSpec {
+    MaterialSpec::solid("ceramic", [0.93, 0.94, 0.96], 0.18)
+}
+fn countertop_stone() -> MaterialSpec {
+    MaterialSpec::solid("stone_countertop", [0.26, 0.27, 0.29], 0.35)
+}
+fn cabinet_matte(color: [f32; 3]) -> MaterialSpec {
+    MaterialSpec::solid("cabinet_matte", color, 0.55)
+}
+fn glass_frame() -> MaterialSpec {
+    MaterialSpec::solid("tinted_glass", [0.76, 0.84, 0.88], 0.15)
+}
 
 fn def(
     id: &str,
@@ -158,6 +173,107 @@ pub fn default_library() -> Vec<FurnitureDefinition> {
             Vec3::new(0.60, 1.10, 0.60),
             CompositeRecipe::OfficeChair,
             vec![fabric([0.15, 0.15, 0.18]), metal()],
+            ComplexityLevel::Medium,
+        ),
+        // Kitchen presets
+        def(
+            "kitchen_counter",
+            "Kitchen counter",
+            FurnitureCategory::Kitchen,
+            Vec3::new(1.20, 0.90, 0.60),
+            CompositeRecipe::KitchenCounter,
+            vec![cabinet_matte([0.86, 0.85, 0.82]), countertop_stone()],
+            ComplexityLevel::High,
+        ),
+        def(
+            "kitchen_sink",
+            "Kitchen sink unit",
+            FurnitureCategory::Kitchen,
+            Vec3::new(0.80, 0.90, 0.60),
+            CompositeRecipe::KitchenSink,
+            vec![cabinet_matte([0.86, 0.85, 0.82]), stainless()],
+            ComplexityLevel::High,
+        ),
+        def(
+            "fridge",
+            "Refrigerator",
+            FurnitureCategory::Kitchen,
+            Vec3::new(0.70, 1.85, 0.70),
+            CompositeRecipe::Fridge,
+            vec![stainless(), metal()],
+            ComplexityLevel::High,
+        ),
+        def(
+            "stove",
+            "Stove & oven",
+            FurnitureCategory::Kitchen,
+            Vec3::new(0.60, 0.90, 0.60),
+            CompositeRecipe::Stove,
+            vec![stainless(), countertop_stone()],
+            ComplexityLevel::High,
+        ),
+        def(
+            "kitchen_island",
+            "Kitchen island",
+            FurnitureCategory::Kitchen,
+            Vec3::new(1.60, 0.90, 0.90),
+            CompositeRecipe::KitchenIsland,
+            vec![cabinet_matte([0.24, 0.30, 0.36]), wood()],
+            ComplexityLevel::High,
+        ),
+        // Bathroom presets
+        def(
+            "bathtub",
+            "Bathtub",
+            FurnitureCategory::Bathroom,
+            Vec3::new(1.70, 0.60, 0.75),
+            CompositeRecipe::Bathtub,
+            vec![ceramic(), stainless()],
+            ComplexityLevel::High,
+        ),
+        def(
+            "shower",
+            "Shower cabin",
+            FurnitureCategory::Bathroom,
+            Vec3::new(0.90, 2.00, 0.90),
+            CompositeRecipe::Shower,
+            vec![glass_frame(), stainless()],
+            ComplexityLevel::High,
+        ),
+        def(
+            "bathroom_vanity",
+            "Bathroom vanity",
+            FurnitureCategory::Bathroom,
+            Vec3::new(0.80, 0.85, 0.50),
+            CompositeRecipe::BathroomVanity,
+            vec![wood(), ceramic()],
+            ComplexityLevel::High,
+        ),
+        def(
+            "toilet",
+            "Toilet",
+            FurnitureCategory::Bathroom,
+            Vec3::new(0.40, 0.80, 0.65),
+            CompositeRecipe::Toilet,
+            vec![ceramic(), stainless()],
+            ComplexityLevel::High,
+        ),
+        def(
+            "washing_machine",
+            "Washing machine",
+            FurnitureCategory::Bathroom,
+            Vec3::new(0.60, 0.85, 0.60),
+            CompositeRecipe::WashingMachine,
+            vec![ceramic(), metal()],
+            ComplexityLevel::High,
+        ),
+        def(
+            "bathroom_cabinet",
+            "Bathroom tall cabinet",
+            FurnitureCategory::Bathroom,
+            Vec3::new(0.40, 1.80, 0.35),
+            CompositeRecipe::Cabinet,
+            vec![cabinet_matte([0.90, 0.91, 0.93]), stainless()],
             ComplexityLevel::Medium,
         ),
     ]

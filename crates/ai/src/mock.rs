@@ -161,6 +161,26 @@ impl AiProvider for MockAiProvider {
             CompositeRecipe::Bed
         } else if lower.contains("desk") {
             CompositeRecipe::Desk
+        } else if lower.contains("island") {
+            CompositeRecipe::KitchenIsland
+        } else if lower.contains("fridge") || lower.contains("refrigerator") {
+            CompositeRecipe::Fridge
+        } else if lower.contains("stove") || lower.contains("oven") || lower.contains("cooker") {
+            CompositeRecipe::Stove
+        } else if lower.contains("vanity") {
+            CompositeRecipe::BathroomVanity
+        } else if lower.contains("sink") {
+            CompositeRecipe::KitchenSink
+        } else if lower.contains("counter") {
+            CompositeRecipe::KitchenCounter
+        } else if lower.contains("bathtub") || lower.contains("tub") {
+            CompositeRecipe::Bathtub
+        } else if lower.contains("shower") {
+            CompositeRecipe::Shower
+        } else if lower.contains("toilet") || lower.contains("wc") {
+            CompositeRecipe::Toilet
+        } else if lower.contains("washing") || lower.contains("washer") {
+            CompositeRecipe::WashingMachine
         } else if lower.contains("table") {
             CompositeRecipe::DiningTable
         } else {
