@@ -1,6 +1,7 @@
 //! Multi-stage editor pipeline: Project → Layout → Decorate → Furnish → Journey.
 
 use bevy::prelude::Resource;
+use furniture::FurnitureCategory;
 
 use crate::workspace::Workspace;
 
@@ -21,10 +22,16 @@ pub struct WorkflowState {
     pub has_layout_draft: bool,
     /// Decorate: show ceiling meshes (off by default so they do not block the view).
     pub show_ceilings: bool,
-    /// Layout: unlit blueprint look without textures (cleared when leaving Layout).
+    /// Unlit blueprint look without textures (inactive during Journey).
     pub blueprint: bool,
-    /// Layout: room names drawn on each floor with a soft outline.
+    /// Room names drawn on each floor with a soft outline (inactive during Journey).
     pub show_room_labels: bool,
+    /// Furnish: furniture library dialog visibility.
+    pub library_dialog_open: bool,
+    /// Furnish: free-text filter for the furniture library dialog.
+    pub library_search: String,
+    /// Furnish: category filter (`None` = all categories).
+    pub library_filter_category: Option<FurnitureCategory>,
 }
 
 impl Default for WorkflowState {
@@ -36,35 +43,38 @@ impl Default for WorkflowState {
             show_ceilings: false,
             blueprint: false,
             show_room_labels: false,
+            library_dialog_open: false,
+            library_search: String::new(),
+            library_filter_category: None,
         }
     }
 }
 
 impl WorkflowState {
-    /// Blueprint is only active while Layout is open and the toggle is on.
+    /// Blueprint presentation is available in every stage except Journey.
     pub fn blueprint_active(&self) -> bool {
-        self.stage == WorkflowStage::Layout && self.blueprint
+        self.stage != WorkflowStage::Journey && self.blueprint
     }
 
-    /// Floor name labels are only drawn in Layout when the toggle is on.
+    /// Floor name labels are available in every stage except Journey.
     pub fn room_labels_active(&self) -> bool {
-        self.stage == WorkflowStage::Layout && self.show_room_labels
+        self.stage != WorkflowStage::Journey && self.show_room_labels
     }
 
-    fn clear_blueprint(&mut self, workspace: &mut Workspace) {
-        if self.blueprint {
-            self.blueprint = false;
+    fn set_stage(&mut self, stage: WorkflowStage, workspace: &mut Workspace) {
+        let before = self.blueprint_active();
+        self.stage = stage;
+        if before != self.blueprint_active() {
             workspace.mark_visual_style_dirty();
         }
     }
 
     pub fn go_project(&mut self, workspace: &mut Workspace) {
-        self.stage = WorkflowStage::Project;
-        self.clear_blueprint(workspace);
+        self.set_stage(WorkflowStage::Project, workspace);
     }
 
     pub fn go_layout(&mut self, workspace: &mut Workspace) {
-        self.stage = WorkflowStage::Layout;
+        self.set_stage(WorkflowStage::Layout, workspace);
         self.has_layout_draft = !workspace.rooms.is_empty();
     }
 
@@ -75,18 +85,15 @@ impl WorkflowState {
     }
 
     pub fn go_decorate(&mut self, workspace: &mut Workspace) {
-        self.stage = WorkflowStage::Decorate;
-        self.clear_blueprint(workspace);
+        self.set_stage(WorkflowStage::Decorate, workspace);
     }
 
     pub fn go_furnish(&mut self, workspace: &mut Workspace) {
-        self.stage = WorkflowStage::Furnish;
-        self.clear_blueprint(workspace);
+        self.set_stage(WorkflowStage::Furnish, workspace);
     }
 
     /// Journey may force perspective via `sync_journey_mode`; other stages leave 2D/3D alone.
     pub fn go_journey(&mut self, workspace: &mut Workspace) {
-        self.stage = WorkflowStage::Journey;
-        self.clear_blueprint(workspace);
+        self.set_stage(WorkflowStage::Journey, workspace);
     }
 }

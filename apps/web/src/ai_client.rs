@@ -56,6 +56,8 @@ pub struct AiUiState {
     pub poll_timer: f32,
     pub floor_poll_in_flight: bool,
     pub furniture_poll_in_flight: bool,
+    /// Furnish AI / import dialog visibility.
+    pub ai_dialog_open: bool,
 }
 
 impl AiUiState {
@@ -85,6 +87,7 @@ impl AiUiState {
             poll_timer: 0.0,
             floor_poll_in_flight: false,
             furniture_poll_in_flight: false,
+            ai_dialog_open: false,
         }
     }
 

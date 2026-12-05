@@ -8,7 +8,10 @@ use domain::{
     EntityId, Opening, OpeningKind, Project, Room, RoomId, SurfaceFinish, SurfaceKind, WallSide,
 };
 use editor::{CommandHistory, EditCommand, EditorState, ViewMode};
-use furniture::{FurnitureDefinition, FurnitureInstance, default_library, find_definition};
+use furniture::{
+    FurnitureDefinition, FurnitureInstance, default_library, find_definition,
+    is_builtin_definition_id,
+};
 use floorplan::PlanSolidWall;
 use glam::{Vec2, Vec3};
 use scene::{AssetRef, DocumentError, EmbeddedTexture, ProjectDocument, SceneConfig};
@@ -641,6 +644,30 @@ impl Workspace {
         let id = def.id.clone();
         self.upsert_catalog_definition(def);
         self.place_furniture(&id)
+    }
+
+    /// Remove a user-added catalog entry (AI / manual / URL import). Built-ins are kept.
+    /// Also deletes placed instances that reference the definition.
+    pub fn remove_user_catalog_definition(&mut self, def_id: &str) -> bool {
+        if is_builtin_definition_id(def_id) {
+            return false;
+        }
+        if !self.catalog.iter().any(|d| d.id == def_id) {
+            return false;
+        }
+        let instances: Vec<FurnitureInstance> = self
+            .furniture
+            .iter()
+            .filter(|f| f.def_id == def_id)
+            .cloned()
+            .collect();
+        for instance in instances {
+            self.execute(EditCommand::DeleteFurniture { instance });
+        }
+        self.catalog.retain(|d| d.id != def_id);
+        self.dirty = true;
+        self.mark_furniture_mesh_dirty();
+        true
     }
 
     pub fn select_furniture(&mut self, id: EntityId) {

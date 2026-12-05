@@ -57,7 +57,7 @@ fn main() {
     App::new()
         .add_plugins(DefaultPlugins.set(WindowPlugin {
             primary_window: Some(Window {
-                title: "Interior Designer".into(),
+                title: "Space Designer".into(),
                 resolution: (1280, 720).into(),
                 canvas: Some("#bevy-canvas".into()),
                 fit_canvas_to_parent: true,

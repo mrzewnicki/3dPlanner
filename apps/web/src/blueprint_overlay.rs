@@ -20,7 +20,7 @@ const GRID_MINOR: f32 = 0.5;
 const GRID_MAJOR: f32 = 2.0;
 const DIM_OFFSET: f32 = 0.35;
 
-/// Draw technical blueprint lines when Layout Blueprint is active.
+/// Draw technical blueprint lines when Blueprint is active.
 pub fn draw_blueprint_overlay(
     mut gizmos: Gizmos,
     workflow: Res<WorkflowState>,
@@ -149,7 +149,7 @@ fn layout_bounds(workspace: &Workspace) -> Option<(f32, f32, f32, f32)> {
     Some((min_x, max_x, min_z, max_z))
 }
 
-/// Soft room names centered on each floor (Layout toggle).
+/// Soft room names centered on each floor when the toggle is on.
 pub fn draw_room_floor_labels(
     mut contexts: bevy_egui::EguiContexts,
     workflow: Res<WorkflowState>,

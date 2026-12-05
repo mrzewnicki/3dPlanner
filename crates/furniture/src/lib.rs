@@ -11,7 +11,7 @@ pub use definition::{
 };
 pub use generator::{FurnitureGenerator, GenerateError};
 pub use instance::FurnitureInstance;
-pub use library::{default_library, find_definition};
+pub use library::{default_library, find_definition, is_builtin_definition_id};
 
 /// Backward-compatible alias used by older scene stubs.
 #[deprecated(note = "use FurnitureDefinition")]

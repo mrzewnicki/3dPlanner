@@ -169,3 +169,8 @@ pub fn find_definition<'a>(
 ) -> Option<&'a FurnitureDefinition> {
     library.iter().find(|d| d.id == id)
 }
+
+/// Built-in catalog ids from [`default_library`] (not user/AI/import additions).
+pub fn is_builtin_definition_id(id: &str) -> bool {
+    default_library().iter().any(|d| d.id == id)
+}

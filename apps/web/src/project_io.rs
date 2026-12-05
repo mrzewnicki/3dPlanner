@@ -133,6 +133,8 @@ pub struct PersistState {
     pub server_url: String,
     pub autosave_timer: Timer,
     pub last_error: Option<String>,
+    /// Local project awaiting delete confirmation in the UI.
+    pub pending_delete_project: Option<PathBuf>,
 }
 
 impl Default for PersistState {
@@ -148,6 +150,7 @@ impl Default for PersistState {
                 TimerMode::Repeating,
             ),
             last_error: None,
+            pending_delete_project: None,
         }
     }
 }
@@ -231,15 +234,50 @@ fn default_save_path(workspace: &Workspace) -> PathBuf {
     projects_dir().join(format!("{safe_name}_{}.json", workspace.project.id))
 }
 
+/// One local saved project entry for the Project stage list.
+#[derive(Clone, Debug)]
+pub struct LocalProjectEntry {
+    pub path: PathBuf,
+    /// File name including `.json`.
+    pub file_name: String,
+    /// Short title for the list (no extension; autosave called out).
+    pub title: String,
+    pub is_autosave: bool,
+}
+
 /// Local project JSON files available to open from the Project stage.
-pub fn list_local_projects() -> Vec<(String, PathBuf)> {
+pub fn list_local_projects() -> Vec<LocalProjectEntry> {
+    fn entry_from_path(path: PathBuf) -> LocalProjectEntry {
+        let file_name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("project.json")
+            .to_string();
+        let is_autosave = file_name.eq_ignore_ascii_case(AUTOSAVE_FILENAME);
+        let title = if is_autosave {
+            "Autosave (recovery)".to_string()
+        } else {
+            Path::new(&file_name)
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or(&file_name)
+                .replace('_', " ")
+        };
+        LocalProjectEntry {
+            path,
+            file_name,
+            title,
+            is_autosave,
+        }
+    }
+
     #[cfg(not(target_arch = "wasm32"))]
     {
         let dir = projects_dir();
         let Ok(entries) = std::fs::read_dir(&dir) else {
             return Vec::new();
         };
-        let mut out: Vec<(String, PathBuf)> = entries
+        let mut out: Vec<LocalProjectEntry> = entries
             .filter_map(|e| e.ok())
             .filter(|e| {
                 e.path()
@@ -247,17 +285,13 @@ pub fn list_local_projects() -> Vec<(String, PathBuf)> {
                     .and_then(|x| x.to_str())
                     .is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
             })
-            .map(|e| {
-                let path = e.path();
-                let name = path
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or("project.json")
-                    .to_string();
-                (name, path)
-            })
+            .map(|e| entry_from_path(e.path()))
             .collect();
-        out.sort_by(|a, b| a.0.cmp(&b.0));
+        out.sort_by(|a, b| match (a.is_autosave, b.is_autosave) {
+            (true, false) => std::cmp::Ordering::Less,
+            (false, true) => std::cmp::Ordering::Greater,
+            _ => a.title.to_ascii_lowercase().cmp(&b.title.to_ascii_lowercase()),
+        });
         out
     }
     #[cfg(target_arch = "wasm32")]
@@ -268,19 +302,47 @@ pub fn list_local_projects() -> Vec<(String, PathBuf)> {
             for i in 0..len {
                 if let Ok(Some(key)) = storage.key(i) {
                     if let Some(rest) = key.strip_prefix("interior-designer:") {
-                        let path = PathBuf::from(rest);
-                        let name = path
-                            .file_name()
-                            .and_then(|n| n.to_str())
-                            .unwrap_or(rest)
-                            .to_string();
-                        out.push((name, path));
+                        out.push(entry_from_path(PathBuf::from(rest)));
                     }
                 }
             }
         }
-        out.sort_by(|a, b| a.0.cmp(&b.0));
+        out.sort_by(|a, b| match (a.is_autosave, b.is_autosave) {
+            (true, false) => std::cmp::Ordering::Less,
+            (false, true) => std::cmp::Ordering::Greater,
+            _ => a.title.to_ascii_lowercase().cmp(&b.title.to_ascii_lowercase()),
+        });
         out
+    }
+}
+
+/// Delete a local project file (disk or browser storage).
+pub fn delete_local_project(persist: &mut PersistState, path: &Path) {
+    match (|| -> Result<(), String> {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            std::fs::remove_file(path).map_err(|e| e.to_string())?;
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let key = format!("interior-designer:{}", path.to_string_lossy());
+            wasm_storage()?
+                .remove_item(&key)
+                .map_err(|_| "remove_item failed".to_string())?;
+        }
+        Ok(())
+    })() {
+        Ok(()) => {
+            if persist.last_local_path.as_ref().is_some_and(|p| p == path) {
+                persist.last_local_path = None;
+            }
+            persist.last_error = None;
+            persist.status = format!("Deleted {}", path.display());
+        }
+        Err(err) => {
+            persist.last_error = Some(err.clone());
+            persist.status = format!("Delete failed: {err}");
+        }
     }
 }
 
@@ -383,7 +445,7 @@ pub fn pick_save_path(workspace: &Workspace) -> Option<PathBuf> {
     let _ = ensure_projects_dir();
     rfd::FileDialog::new()
         .set_title("Save project")
-        .add_filter("Interior Designer project", &["json"])
+        .add_filter("Space Designer project", &["json"])
         .set_file_name(format!("{}.json", workspace.project.name.replace(' ', "_")))
         .set_directory(projects_dir())
         .save_file()
@@ -394,7 +456,7 @@ pub fn pick_open_path() -> Option<PathBuf> {
     let _ = ensure_projects_dir();
     rfd::FileDialog::new()
         .set_title("Open project")
-        .add_filter("Interior Designer project", &["json"])
+        .add_filter("Space Designer project", &["json"])
         .set_directory(projects_dir())
         .pick_file()
 }
