@@ -21,13 +21,7 @@ pub fn draw_calculators_left_upper(
 ) {
     calc.ensure_up_to_date();
 
-    ui.horizontal(|ui| {
-        ui.heading("1. Powierzchnia");
-        help_badge(
-            ui,
-            "Wybierz źródło powierzchni:\n• Wpisana ręcznie (poza projektem) — dowolny kształt, preset lub wielokąt wpisany niezależnie od makiety 3D.\n• Z pokoju projektu — pobiera wymiary i otwory (drzwi/okna) wybranej ściany, podłogi lub sufitu z aktywnego projektu.",
-        );
-    });
+    ui.heading("1. Powierzchnia");
     ui.add_space(4.0);
 
     // --- Source mode selector: Standalone Manual vs Project Room Surface ---
@@ -88,16 +82,10 @@ pub fn draw_calculators_left_upper(
                 .corner_radius(CornerRadius::same(5))
                 .inner_margin(egui::Margin::symmetric(8, 6))
                 .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.colored_label(
-                            Color32::from_rgb(145, 195, 255),
-                            RichText::new("Tryb: Własna powierzchnia (poza projektem)").strong(),
-                        );
-                        help_badge(
-                            ui,
-                            "Edytujesz niezależną powierzchnię kalkulatora. Zmiany tutaj nie modyfikują ścian ani pokoi w projekcie 3D.",
-                        );
-                    });
+                    ui.colored_label(
+                        Color32::from_rgb(145, 195, 255),
+                        RichText::new("Tryb: Własna powierzchnia (poza projektem)").strong(),
+                    );
                 });
         }
         SurfaceSourceMode::ProjectSurface {
@@ -129,10 +117,6 @@ pub fn draw_calculators_left_upper(
                             "Zgodna z wymiarami pokoju w projekcie"
                         };
                         ui.colored_label(status_color, RichText::new(status_text).strong());
-                        help_badge(
-                            ui,
-                            "Wybierz poniżej pokój i powierzchnię (ścianę, podłogę lub sufit). Zmiana wyboru automatycznie pobierze aktualne wymiary i otwory z projektu.",
-                        );
                     });
 
                     ui.add_space(4.0);
@@ -251,11 +235,7 @@ pub fn draw_calculators_left_upper(
 
     let mut selected_idx = current_preset_idx;
     ui.horizontal(|ui| {
-        label_with_help(
-            ui,
-            "Kształt:",
-            "Wybierz bazowy kształt geometryczny powierzchni.\nW trybie pokoju z projektu domyślnie używany jest prostokąt odpowiadający wymiarom ściany lub podłogi, ale możesz zmienić go np. na Trapez (skos poddasza) lub Kształt L.",
-        );
+        ui.label("Kształt:");
         egui::ComboBox::from_id_salt("calc_surface_preset_combo")
             .selected_text(preset_names[selected_idx])
             .width(165.0)
@@ -422,11 +402,7 @@ pub fn draw_calculators_left_upper(
 
     // Cutouts / Openings directly inside Surface section
     ui.horizontal(|ui| {
-        label_with_help(
-            ui,
-            &format!("Otwory ({})", calc.surface_editor.openings.len()),
-            "Obszary wyłączone z powierzchni układania płytek (drzwi, okna, wnęki).\nOdejmowane są od powierzchni brutto (m²), a płytki na ich krawędziach są automatycznie docinane.",
-        );
+        ui.label(&format!("Otwory ({})", calc.surface_editor.openings.len()));
         if ui.small_button("+ Drzwi").clicked() {
             calc.surface_editor.add_default_opening(CutoutKind::Door);
             calc.tile_editor.mark_dirty();
@@ -494,25 +470,13 @@ pub fn draw_calculators_left_upper(
 pub fn draw_calculators_left_lower(ui: &mut Ui, calc: &mut CalculatorUiState) {
     calc.ensure_up_to_date();
 
-    ui.horizontal(|ui| {
-        ui.heading("2. Płytki i Układanie");
-        help_badge(
-            ui,
-            "Konfiguracja wymiarów pojedynczej płytki, wzoru jej ułożenia na powierzchni oraz zasad obliczania docinek, zapasu i opakowań.",
-        );
-    });
+    ui.heading("2. Płytki i Układanie");
     ui.add_space(6.0);
 
     let mut tile_changed = false;
 
     // --- Group 1: Format i kształt płytki ---
-    ui.horizontal(|ui| {
-        ui.label(RichText::new("Format i kształt płytki").strong());
-        help_badge(
-            ui,
-            "Wybierz geometrię płytki oraz jej dokładny wymiar w centymetrach.\n\nWpływ: Determinuje powierzchnię pojedynczej sztuki (m²) oraz liczbę pełnych płytek mieszczących się w obrysie ściany/podłogi.",
-        );
-    });
+    ui.label(RichText::new("Format i kształt płytki").strong());
     ui.add_space(4.0);
 
     egui::Grid::new("calc_tile_format_grid")
@@ -526,11 +490,7 @@ pub fn draw_calculators_left_lower(ui: &mut Ui, calc: &mut CalculatorUiState) {
             };
             let mut new_shape_idx = shape_idx;
 
-            label_with_help(
-                ui,
-                "Kształt:",
-                "Geometria płytki:\n• Prostokąt — klasyczne płytki ścienne i gresowe (np. 60×30 cm, deski).\n• Kwadrat — równoboczny format (np. 60×60 cm).\n• Sześciokąt (Hex) — heksagon układany w plaster miodu.",
-            );
+            ui.label("Kształt:");
             egui::ComboBox::from_id_salt("calc_tile_shape_kind")
                 .selected_text(match shape_idx {
                     0 => "Prostokąt",
@@ -567,11 +527,7 @@ pub fn draw_calculators_left_lower(ui: &mut Ui, calc: &mut CalculatorUiState) {
                     let mut w_cm = *width_m * 100.0;
                     let mut h_cm = *height_m * 100.0;
 
-                    label_with_help(
-                        ui,
-                        "Szerokość:",
-                        "Poziomy wymiar pojedynczej płytki (przed obrotem).\nWpływa na gęstość pionowych spoin oraz szerokość docinek przy lewej i prawej krawędzi.",
-                    );
+                    ui.label("Szerokość:");
                     if ui
                         .add(
                             egui::DragValue::new(&mut w_cm)
@@ -588,11 +544,7 @@ pub fn draw_calculators_left_lower(ui: &mut Ui, calc: &mut CalculatorUiState) {
                     }
                     ui.end_row();
 
-                    label_with_help(
-                        ui,
-                        "Wysokość:",
-                        "Pionowy wymiar pojedynczej płytki (przed obrotem).\nWpływa na liczbę rzędów oraz wysokość docinek przy podłodze i suficie.",
-                    );
+                    ui.label("Wysokość:");
                     if ui
                         .add(
                             egui::DragValue::new(&mut h_cm)
@@ -611,11 +563,7 @@ pub fn draw_calculators_left_lower(ui: &mut Ui, calc: &mut CalculatorUiState) {
                 }
                 TileShape::Square { side_m } => {
                     let mut s_cm = *side_m * 100.0;
-                    label_with_help(
-                        ui,
-                        "Bok płytki:",
-                        "Długość boku płytki kwadratowej.\nWiększy format oznacza mniej fug na powierzchni, ale potencjalnie większy procentowy udział docinek na krawędziach.",
-                    );
+                    ui.label("Bok płytki:");
                     if ui
                         .add(
                             egui::DragValue::new(&mut s_cm)
@@ -634,11 +582,7 @@ pub fn draw_calculators_left_lower(ui: &mut Ui, calc: &mut CalculatorUiState) {
                 }
                 TileShape::Hexagon { flat_to_flat_m } => {
                     let mut d_cm = *flat_to_flat_m * 100.0;
-                    label_with_help(
-                        ui,
-                        "Rozmiar (bok-bok):",
-                        "Odległość pomiędzy dwoma przeciwległymi równoległymi bokami sześciokąta (w cm).",
-                    );
+                    ui.label("Rozmiar (bok-bok):");
                     if ui
                         .add(
                             egui::DragValue::new(&mut d_cm)
@@ -717,13 +661,7 @@ pub fn draw_calculators_left_lower(ui: &mut Ui, calc: &mut CalculatorUiState) {
     ui.add_space(4.0);
 
     // --- Group 2: Wzór, fuga i pozycja siatki ---
-    ui.horizontal(|ui| {
-        ui.label(RichText::new("Wzór, fuga i pozycjonowanie siatki").strong());
-        help_badge(
-            ui,
-            "Sposób rozmieszczenia płytek na powierzchni.\n\nWpływ: Zmiana wzoru, kąta obrotu oraz przesunięcia startowego (Offset X/Y) decyduje o tym, gdzie wypadną docinki i czy przy krawędziach powstaną nieestetyczne wąskie paski.",
-        );
-    });
+    ui.label(RichText::new("Wzór, fuga i pozycjonowanie siatki").strong());
     ui.add_space(4.0);
 
     egui::Grid::new("calc_tile_pattern_grid")
@@ -739,11 +677,7 @@ pub fn draw_calculators_left_lower(ui: &mut Ui, calc: &mut CalculatorUiState) {
             };
             let mut new_pat_idx = pat_idx;
 
-            label_with_help(
-                ui,
-                "Wzór ułożenia:",
-                "Sposób wiązania płytek:\n• Prosty (Grid) — spoiny tworzą regularną siatkę krzyżową.\n• Mijanka / Cegiełka — kolejne rzędy przesunięte o 1/2 lub 1/3 długości płytki.\n• Karo 45° — siatka obrócona o 45° (większa liczba docinek trójkątnych przy krawędziach).\n• Jodełka — klasyczny układ parkietowy pod kątem 90°.\n• Plaster miodu — układ dla sześciokątów.",
-            );
+            ui.label("Wzór ułożenia:");
             egui::ComboBox::from_id_salt("calc_tile_pattern_combo")
                 .selected_text(match pat_idx {
                     0 => "Prosty (Grid)",
@@ -775,11 +709,7 @@ pub fn draw_calculators_left_lower(ui: &mut Ui, calc: &mut CalculatorUiState) {
 
             if let TilePattern::RunningBond { ref mut offset_ratio } = calc.tile_editor.config.pattern
             {
-                label_with_help(
-                    ui,
-                    "Przesunięcie rzędów:",
-                    "Stopień mijanki:\n• 1/2 (50%) — klasyczna cegiełka.\n• 1/3 (33%) — zalecana przez producentów dla długich płytek rektyfikowanych (np. 120×60 cm).",
-                );
+                ui.label("Przesunięcie rzędów:");
                 ui.horizontal(|ui| {
                     if ui
                         .selectable_label((*offset_ratio - 0.5).abs() < 0.02, "1/2 (50%)")
@@ -801,11 +731,7 @@ pub fn draw_calculators_left_lower(ui: &mut Ui, calc: &mut CalculatorUiState) {
                 ui.end_row();
             }
 
-            label_with_help(
-                ui,
-                "Szerokość fugi:",
-                "Odstęp między sąsiednimi płytkami w milimetrach.\nWpływ: Zwiększa krok siatki (rozmiar płytki + fuga), co przy dużych powierzchniach przesuwa miejsca cięć na końcach ściany.",
-            );
+            ui.label("Szerokość fugi:");
             tile_changed |= ui
                 .add(
                     egui::DragValue::new(&mut calc.tile_editor.config.grout_mm)
@@ -818,11 +744,7 @@ pub fn draw_calculators_left_lower(ui: &mut Ui, calc: &mut CalculatorUiState) {
                 .changed();
             ui.end_row();
 
-            label_with_help(
-                ui,
-                "Kąt obrotu siatki:",
-                "Dodatkowy obrót całego układu płytek względem powierzchni (-90° do +90°).\nPozwala np. odwrócić płytki prostokątne z poziomu do pionu (90°) lub dopasować układ do skośnej ściany.",
-            );
+            ui.label("Kąt obrotu siatki:");
             tile_changed |= ui
                 .add(
                     egui::DragValue::new(&mut calc.tile_editor.config.rotation_deg)
@@ -838,11 +760,7 @@ pub fn draw_calculators_left_lower(ui: &mut Ui, calc: &mut CalculatorUiState) {
             let mut off_x_cm = calc.tile_editor.config.origin_offset.x * 100.0;
             let mut off_y_cm = calc.tile_editor.config.origin_offset.y * 100.0;
 
-            label_with_help(
-                ui,
-                "Offset X / Y:",
-                "Przesunięcie punktu startowego pierwszej płytki względem lewego dolnego narożnika powierzchni.\n\nWpływ: Kluczowy parametr dla estetyki! Pozwala odsunąć spoinę tak, aby przy krawędzi ściany nie powstał wąski, trudny do ucięcia pasek płytki (< 4 cm).",
-            );
+            ui.label("Offset X / Y:");
             ui.horizontal(|ui| {
                 if ui
                     .add(
@@ -907,24 +825,14 @@ pub fn draw_calculators_left_lower(ui: &mut Ui, calc: &mut CalculatorUiState) {
     ui.add_space(4.0);
 
     // --- Group 3: Zapas, opakowania i odzysk odpadów ---
-    ui.horizontal(|ui| {
-        ui.label(RichText::new("Odzysk odpadów i zakup").strong());
-        help_badge(
-            ui,
-            "Parametry logistyczne i sposób liczenia odpadów z cięcia.\n\nWpływ: Decydują o tym, ile fizycznych płytek i pełnych paczek trzeba kupić w sklepie.",
-        );
-    });
+    ui.label(RichText::new("Odzysk odpadów i zakup").strong());
     ui.add_space(4.0);
 
     egui::Grid::new("calc_tile_purchase_grid")
         .num_columns(2)
         .spacing([10.0, 8.0])
         .show(ui, |ui| {
-            label_with_help(
-                ui,
-                "Zapas zakupowy:",
-                "Dodatkowy zapas procentowy doliczany do wyliczonej liczby płytek netto (zazwyczaj 5–15% na ewentualne pęknięcia przy docinaniu i zapas serwisowy).",
-            );
+            ui.label("Zapas zakupowy:");
             tile_changed |= ui
                 .add(
                     egui::DragValue::new(&mut calc.tile_editor.config.waste_margin_pct)
@@ -937,11 +845,7 @@ pub fn draw_calculators_left_lower(ui: &mut Ui, calc: &mut CalculatorUiState) {
                 .changed();
             ui.end_row();
 
-            label_with_help(
-                ui,
-                "Sztuk w paczce:",
-                "Liczba płytek w jednym pełnym opakowaniu producenta.\nPozwala zaokrąglić zamówienie w górę do pełnych kartonów.",
-            );
+            ui.label("Sztuk w paczce:");
             tile_changed |= ui
                 .add(
                     egui::DragValue::new(&mut calc.tile_editor.config.tiles_per_box)
@@ -963,21 +867,15 @@ pub fn draw_calculators_left_lower(ui: &mut Ui, calc: &mut CalculatorUiState) {
         .corner_radius(CornerRadius::same(5))
         .inner_margin(egui::Margin::symmetric(8, 6))
         .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                tile_changed |= ui
-                    .checkbox(
-                        &mut calc.tile_editor.config.reuse_offcuts,
-                        RichText::new("Użyj ponownie uciętych fragmentów").strong(),
-                    )
-                    .on_hover_text(
-                        "Steruje tym, czy odcięty kawałek płytki wystającej poza obrys powierzchni może zostać użyty ponownie w innym miejscu.\n\n• Włączone: Algorytm paruje docinki z dostępnymi odpadami (z uwzględnieniem 3% straty na rzaz tarczy), zmniejszając liczbę potrzebnych płytek (docinki oznaczone jako 'Z odzysku').\n• Wyłączone: Każda docinka przy krawędzi wymaga nowej, pełnej płytki (bezpieczniejsze przy płytkach z kierunkowym wzorem).",
-                    )
-                    .changed();
-                help_badge(
-                    ui,
-                    "Gdy płytka wystaje poza ścianę, trzeba ją uciąć.\n\n• Zaznaczone: Pozostały fragment (odpad) jest sprawdzany pod kątem wymiaru i używany do pokrycia kolejnych docinek na krawędziach.\n• Odznaczone: Każda docinka liczy się jako 1 pełna sztuka.",
-                );
-            });
+            tile_changed |= ui
+                .checkbox(
+                    &mut calc.tile_editor.config.reuse_offcuts,
+                    RichText::new("Użyj ponownie uciętych fragmentów").strong(),
+                )
+                .on_hover_text(
+                    "Steruje tym, czy odcięty kawałek płytki wystającej poza obrys powierzchni może zostać użyty ponownie w innym miejscu.\n\n• Włączone: Algorytm paruje docinki z dostępnymi odpadami (z uwzględnieniem 3% straty na rzaz tarczy), zmniejszając liczbę potrzebnych płytek (docinki oznaczone jako 'Z odzysku').\n• Wyłączone: Każda docinka przy krawędzi wymaga nowej, pełnej płytki (bezpieczniejsze przy płytkach z kierunkowym wzorem).",
+                )
+                .changed();
         });
 
     if tile_changed {
@@ -1228,30 +1126,6 @@ fn summary_kv_row(ui: &mut Ui, label: &str, value: &str, value_color: Color32) {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.colored_label(value_color, RichText::new(value).strong());
         });
-    });
-}
-
-fn help_badge(ui: &mut Ui, help_text: &str) {
-    let response = ui.add(
-        egui::Label::new(
-            RichText::new("ⓘ")
-                .size(12.5)
-                .color(Color32::from_rgb(130, 175, 225)),
-        )
-        .sense(egui::Sense::hover()),
-    );
-    response.on_hover_ui(|ui| {
-        ui.set_max_width(290.0);
-        ui.label(help_text);
-    });
-}
-
-fn label_with_help(ui: &mut Ui, label: &str, help_text: &str) {
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 4.0;
-        let lbl = ui.label(label);
-        lbl.on_hover_text(help_text);
-        help_badge(ui, help_text);
     });
 }
 
