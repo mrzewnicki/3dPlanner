@@ -1,9 +1,11 @@
 mod ai_client;
 mod blueprint_overlay;
 mod camera;
+mod cardinal_markers;
 mod furnish_guides;
 mod furniture_render;
 mod journey;
+mod lighting_sync;
 mod measurement_draw;
 mod mesh_convert;
 mod picking;
@@ -22,6 +24,7 @@ use bevy_egui::input::egui_wants_any_pointer_input;
 use blueprint_overlay::{
     draw_blueprint_labels, draw_blueprint_overlay, draw_room_floor_labels,
 };
+use cardinal_markers::{setup_cardinal_markers, sync_cardinal_markers};
 use camera::{OrbitCamera, fit_camera_to_layout, orbit_camera, sync_view_mode};
 use furnish_guides::{draw_furnish_guide_labels, draw_furnish_measurement_guides};
 use furniture_render::{
@@ -31,6 +34,7 @@ use furniture_render::{
 use journey::{
     JourneyState, journey_camera, journey_stage_active, journey_stage_inactive, sync_journey_mode,
 };
+use lighting_sync::{AppliedLightingKey, sync_scene_lighting};
 use picking::{
     DragSession, NudgeGuideSession, draw_selection_gizmos, handle_editor_shortcuts,
     handle_pick_and_drag,
@@ -69,6 +73,7 @@ fn main() {
         .init_resource::<PersistState>()
         .init_resource::<WorkflowState>()
         .init_resource::<JourneyState>()
+        .init_resource::<AppliedLightingKey>()
         .insert_resource(AiUiState::new())
         .insert_resource(ClearColor(CLEAR_COLOR_NORMAL))
         .insert_resource(GlobalAmbientLight {
@@ -82,6 +87,7 @@ fn main() {
                 setup_scene,
                 setup_room_materials,
                 setup_furniture_materials,
+                setup_cardinal_markers,
                 load_autosave_on_startup,
             ),
         )
@@ -95,6 +101,8 @@ fn main() {
                     sync_room_geometry,
                     sync_surface_materials,
                     sync_blueprint_presentation,
+                    sync_scene_lighting,
+                    sync_cardinal_markers,
                     sync_ceiling_visibility,
                     sync_door_leaf_open,
                     sync_wall_cutaway,
@@ -104,9 +112,10 @@ fn main() {
                     .chain(),
                 (
                     sync_furniture_transforms,
-                    sync_view_mode,
-                    fit_camera_to_layout.run_if(journey_stage_inactive),
+                    // Journey enter/leave first so view_mode restore happens before orbit sync.
                     sync_journey_mode,
+                    sync_view_mode.run_if(journey_stage_inactive),
+                    fit_camera_to_layout.run_if(journey_stage_inactive),
                     journey_camera.run_if(journey_stage_active),
                     orbit_camera
                         .run_if(journey_stage_inactive)

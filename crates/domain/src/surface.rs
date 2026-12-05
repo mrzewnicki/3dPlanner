@@ -24,6 +24,15 @@ impl SurfaceKind {
         }
     }
 
+    /// Label using true cardinals derived from project north orientation.
+    pub fn label_oriented(self, north_face: WallSide) -> String {
+        match self {
+            Self::Floor => "Floor".into(),
+            Self::Ceiling => "Ceiling".into(),
+            Self::Wall(side) => format!("Wall · {}", side.true_cardinal(north_face).label()),
+        }
+    }
+
     pub const ALL: [SurfaceKind; 6] = [
         SurfaceKind::Floor,
         SurfaceKind::Ceiling,

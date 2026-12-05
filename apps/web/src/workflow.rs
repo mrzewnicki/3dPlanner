@@ -1,7 +1,6 @@
 //! Multi-stage editor pipeline: Project → Layout → Decorate → Furnish → Journey.
 
 use bevy::prelude::Resource;
-use editor::ViewMode;
 
 use crate::workspace::Workspace;
 
@@ -67,7 +66,6 @@ impl WorkflowState {
     pub fn go_layout(&mut self, workspace: &mut Workspace) {
         self.stage = WorkflowStage::Layout;
         self.has_layout_draft = !workspace.rooms.is_empty();
-        workspace.set_view_mode(ViewMode::TopDown2D);
     }
 
     /// Enter Layout after AI floor-plan preview was mapped into the scene.
@@ -79,18 +77,16 @@ impl WorkflowState {
     pub fn go_decorate(&mut self, workspace: &mut Workspace) {
         self.stage = WorkflowStage::Decorate;
         self.clear_blueprint(workspace);
-        workspace.set_view_mode(ViewMode::Perspective3D);
     }
 
     pub fn go_furnish(&mut self, workspace: &mut Workspace) {
         self.stage = WorkflowStage::Furnish;
         self.clear_blueprint(workspace);
-        workspace.set_view_mode(ViewMode::Perspective3D);
     }
 
+    /// Journey may force perspective via `sync_journey_mode`; other stages leave 2D/3D alone.
     pub fn go_journey(&mut self, workspace: &mut Workspace) {
         self.stage = WorkflowStage::Journey;
         self.clear_blueprint(workspace);
-        workspace.set_view_mode(ViewMode::Perspective3D);
     }
 }

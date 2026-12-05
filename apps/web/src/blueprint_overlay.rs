@@ -132,6 +132,23 @@ pub fn draw_blueprint_labels(
     Ok(())
 }
 
+fn layout_bounds(workspace: &Workspace) -> Option<(f32, f32, f32, f32)> {
+    if workspace.rooms.is_empty() {
+        return None;
+    }
+    let mut min_x = f32::MAX;
+    let mut max_x = f32::MIN;
+    let mut min_z = f32::MAX;
+    let mut max_z = f32::MIN;
+    for r in &workspace.rooms {
+        min_x = min_x.min(r.origin_x - r.width * 0.5);
+        max_x = max_x.max(r.origin_x + r.width * 0.5);
+        min_z = min_z.min(r.origin_z - r.depth * 0.5);
+        max_z = max_z.max(r.origin_z + r.depth * 0.5);
+    }
+    Some((min_x, max_x, min_z, max_z))
+}
+
 /// Soft room names centered on each floor (Layout toggle).
 pub fn draw_room_floor_labels(
     mut contexts: bevy_egui::EguiContexts,
@@ -245,19 +262,9 @@ fn draw_blueprint_grid(gizmos: &mut Gizmos) {
 }
 
 fn draw_construction_axes(gizmos: &mut Gizmos, workspace: &Workspace) {
-    if workspace.rooms.is_empty() {
+    let Some((min_x, max_x, min_z, max_z)) = layout_bounds(workspace) else {
         return;
-    }
-    let mut min_x = f32::MAX;
-    let mut max_x = f32::MIN;
-    let mut min_z = f32::MAX;
-    let mut max_z = f32::MIN;
-    for r in &workspace.rooms {
-        min_x = min_x.min(r.origin_x - r.width * 0.5);
-        max_x = max_x.max(r.origin_x + r.width * 0.5);
-        min_z = min_z.min(r.origin_z - r.depth * 0.5);
-        max_z = max_z.max(r.origin_z + r.depth * 0.5);
-    }
+    };
     let cx = (min_x + max_x) * 0.5;
     let cz = (min_z + max_z) * 0.5;
     let pad = 1.5;

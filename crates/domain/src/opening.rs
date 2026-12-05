@@ -27,12 +27,110 @@ impl WallSide {
         WallSide::East,
     ];
 
+    /// Clockwise order from above (Y-up): North → East → South → West.
+    const fn cardinal_index(self) -> i32 {
+        match self {
+            Self::North => 0,
+            Self::East => 1,
+            Self::South => 2,
+            Self::West => 3,
+        }
+    }
+
+    const fn from_cardinal_index(index: i32) -> Self {
+        match index.rem_euclid(4) {
+            0 => Self::North,
+            1 => Self::East,
+            2 => Self::South,
+            _ => Self::West,
+        }
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Self::South => "South",
             Self::North => "North",
             Self::West => "West",
             Self::East => "East",
+        }
+    }
+
+    /// Plan-edge label for choosing which geometric face points to true north.
+    pub fn plan_edge_label(self) -> &'static str {
+        match self {
+            Self::South => "Top of plan (−Z)",
+            Self::North => "Bottom of plan (+Z)",
+            Self::West => "Left of plan (−X)",
+            Self::East => "Right of plan (+X)",
+        }
+    }
+
+    /// True cardinal direction for this geometric wall when `north_face` faces true north.
+    pub fn true_cardinal(self, north_face: WallSide) -> WallSide {
+        Self::from_cardinal_index(self.cardinal_index() - north_face.cardinal_index())
+    }
+
+    /// Geometric wall that faces the given true cardinal when `north_face` faces true north.
+    pub fn from_true_cardinal(true_dir: WallSide, north_face: WallSide) -> WallSide {
+        Self::from_cardinal_index(true_dir.cardinal_index() + north_face.cardinal_index())
+    }
+
+    /// World-space unit vector on the XZ plane pointing toward true north.
+    pub fn north_direction(north_face: WallSide) -> [f32; 3] {
+        match north_face {
+            Self::North => [0.0, 0.0, 1.0],
+            Self::South => [0.0, 0.0, -1.0],
+            Self::East => [1.0, 0.0, 0.0],
+            Self::West => [-1.0, 0.0, 0.0],
+        }
+    }
+
+    /// Yaw (radians around +Y) that rotates local +Z onto true north.
+    pub fn north_yaw_radians(north_face: WallSide) -> f32 {
+        let [x, _, z] = Self::north_direction(north_face);
+        x.atan2(z)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::WallSide;
+
+    #[test]
+    fn true_cardinal_identity_when_north_face_is_north() {
+        for side in WallSide::ALL {
+            assert_eq!(side.true_cardinal(WallSide::North), side);
+            assert_eq!(WallSide::from_true_cardinal(side, WallSide::North), side);
+        }
+    }
+
+    #[test]
+    fn true_cardinal_when_east_face_is_north() {
+        assert_eq!(
+            WallSide::East.true_cardinal(WallSide::East),
+            WallSide::North
+        );
+        assert_eq!(
+            WallSide::South.true_cardinal(WallSide::East),
+            WallSide::East
+        );
+        assert_eq!(
+            WallSide::West.true_cardinal(WallSide::East),
+            WallSide::South
+        );
+        assert_eq!(
+            WallSide::North.true_cardinal(WallSide::East),
+            WallSide::West
+        );
+    }
+
+    #[test]
+    fn from_true_cardinal_roundtrip() {
+        for north in WallSide::ALL {
+            for true_dir in WallSide::ALL {
+                let geo = WallSide::from_true_cardinal(true_dir, north);
+                assert_eq!(geo.true_cardinal(north), true_dir);
+            }
         }
     }
 }

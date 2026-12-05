@@ -6,6 +6,7 @@ use domain::{COORDINATE_SYSTEM, OpeningKind, SurfaceKind, WallSide};
 use editor::ViewMode;
 use egui::{LayerId, Ui, UiBuilder};
 use furniture::FurnitureCategory;
+use geometry::sample_sun;
 use glam::Vec3;
 use std::f32::consts::FRAC_PI_2;
 use std::path::PathBuf;
@@ -358,6 +359,26 @@ pub fn ui_shell_system(
             ui.separator();
             ui.label(format!("View: {}", workspace.editor.view_mode.label()));
             ui.separator();
+            {
+                let h = workspace.time_of_day.floor() as u32;
+                let m = ((workspace.time_of_day.fract() * 60.0).round() as u32).min(59);
+                let period = sample_sun(
+                    workspace.time_of_day,
+                    WallSide::north_yaw_radians(workspace.north_face),
+                )
+                .period
+                .label();
+                ui.weak(format!(
+                    "N→{} · {h:02}:{m:02} ({period})",
+                    match workspace.north_face {
+                        WallSide::South => "plan top",
+                        WallSide::North => "plan bottom",
+                        WallSide::West => "plan left",
+                        WallSide::East => "plan right",
+                    }
+                ));
+            }
+            ui.separator();
             ui.weak(format!(
                 "{} room(s) · {} furniture · undo {}",
                 workspace.rooms.len(),
@@ -456,7 +477,114 @@ fn project_stage_panel(
     }
 
     ui.separator();
+    orientation_lighting_panel(ui, workspace);
+    ui.separator();
     floor_plan_import_panel(ui, workspace, persist, ai, camera_focus);
+}
+
+fn orientation_lighting_panel(ui: &mut Ui, workspace: &mut Workspace) {
+    ui.heading("Orientation & lighting");
+
+    ui.label("True north faces");
+    let mut north = workspace.north_face;
+    egui::ComboBox::from_id_salt("north_face")
+        .selected_text(north.plan_edge_label())
+        .show_ui(ui, |ui| {
+            for face in WallSide::ALL {
+                ui.selectable_value(&mut north, face, face.plan_edge_label());
+            }
+        });
+    if north != workspace.north_face {
+        workspace.north_face = north;
+        workspace.dirty = true;
+    }
+
+    ui.horizontal(|ui| {
+        for true_dir in [
+            WallSide::North,
+            WallSide::East,
+            WallSide::South,
+            WallSide::West,
+        ] {
+            let geo = WallSide::from_true_cardinal(true_dir, workspace.north_face);
+            ui.weak(format!(
+                "{}→{}",
+                true_dir.label().chars().next().unwrap_or('?'),
+                match geo {
+                    WallSide::South => "top",
+                    WallSide::North => "bot",
+                    WallSide::West => "left",
+                    WallSide::East => "right",
+                }
+            ));
+        }
+    });
+
+    draw_compass_widget(ui, workspace.north_face);
+
+    ui.add_space(6.0);
+    let mut hour = workspace.time_of_day;
+    let changed = ui
+        .add(egui::Slider::new(&mut hour, 0.0..=23.99).text("Time of day").suffix(" h"))
+        .changed();
+    if changed {
+        workspace.time_of_day = hour;
+        workspace.dirty = true;
+    }
+    let h = hour.floor() as u32;
+    let m = ((hour.fract() * 60.0).round() as u32).min(59);
+    let sample = sample_sun(hour, WallSide::north_yaw_radians(workspace.north_face));
+    ui.weak(format!(
+        "{h:02}:{m:02} · Sun: {}",
+        sample.period.label()
+    ));
+}
+
+fn draw_compass_widget(ui: &mut Ui, north_face: WallSide) {
+    let size = egui::vec2(72.0, 72.0);
+    let (rect, _response) = ui.allocate_exact_size(size, egui::Sense::hover());
+    let painter = ui.painter_at(rect);
+    let center = rect.center();
+    let radius = size.x * 0.42;
+    painter.circle_stroke(
+        center,
+        radius,
+        egui::Stroke::new(1.0, egui::Color32::from_gray(120)),
+    );
+
+    // Plan view: +X right, −Z up (top of plan). egui +Y is down ⇒ offset (x, z).
+    let tip_for = |true_dir: WallSide, scale: f32| {
+        let geo = WallSide::from_true_cardinal(true_dir, north_face);
+        let yaw = WallSide::north_yaw_radians(geo);
+        let (x, z) = yaw.sin_cos();
+        center + egui::vec2(x * radius * scale, z * radius * scale)
+    };
+
+    let tip = tip_for(WallSide::North, 0.78);
+    painter.line_segment(
+        [center, tip],
+        egui::Stroke::new(2.0, egui::Color32::from_rgb(200, 70, 70)),
+    );
+    painter.text(
+        tip,
+        egui::Align2::CENTER_CENTER,
+        "N",
+        egui::FontId::proportional(14.0),
+        egui::Color32::from_rgb(220, 90, 90),
+    );
+    for (label, face) in [
+        ("E", WallSide::East),
+        ("S", WallSide::South),
+        ("W", WallSide::West),
+    ] {
+        painter.text(
+            tip_for(face, 0.62),
+            egui::Align2::CENTER_CENTER,
+            label,
+            egui::FontId::proportional(11.0),
+            egui::Color32::from_gray(160),
+        );
+    }
 }
 
 fn floor_plan_import_panel(
@@ -677,10 +805,14 @@ fn decorate_stage_panel(ui: &mut Ui, workspace: &mut Workspace, workflow: &mut W
     ui.separator();
     ui.heading("Surfaces");
     let selected_surface = workspace.editor.selected_surface;
+    let north_face = workspace.north_face;
     let mut pick_surface: Option<SurfaceKind> = None;
     for kind in SurfaceKind::ALL {
         let is_sel = selected_surface == Some(kind);
-        if ui.selectable_label(is_sel, kind.label()).clicked() {
+        if ui
+            .selectable_label(is_sel, kind.label_oriented(north_face))
+            .clicked()
+        {
             pick_surface = Some(kind);
         }
     }
@@ -702,7 +834,11 @@ fn surface_inspector(ui: &mut Ui, workspace: &mut Workspace) {
         workspace.editor.selected_surface,
     ) {
         if let Some(room) = workspace.rooms.iter().find(|r| r.id == room_id) {
-            ui.label(format!("{} · {}", room.name, kind.label()));
+            ui.label(format!(
+                "{} · {}",
+                room.name,
+                kind.label_oriented(workspace.north_face)
+            ));
         }
     }
     ui.separator();
@@ -1227,13 +1363,14 @@ fn room_inspector(ui: &mut Ui, workspace: &mut Workspace) {
         }
     });
 
+    let north_face = workspace.north_face;
     let mut remove: Option<domain::EntityId> = None;
     for opening in &openings {
         ui.horizontal(|ui| {
             ui.label(format!(
                 "{} · {} · {:.2}×{:.2} m",
                 opening.kind.label(),
-                opening.wall.label(),
+                opening.wall.true_cardinal(north_face).label(),
                 opening.width,
                 opening.height
             ));

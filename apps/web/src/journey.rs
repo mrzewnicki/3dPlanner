@@ -5,6 +5,7 @@ use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 use bevy_egui::EguiContexts;
 use collision::{WALK_RADIUS_DEFAULT, resolve_walk_move};
+use editor::ViewMode;
 use glam::Vec2;
 use std::f32::consts::PI;
 
@@ -67,6 +68,7 @@ pub struct JourneyState {
     pub pending_respawn: bool,
     orbit_cache: Option<OrbitSnapshot>,
     cutaway_cache: Option<bool>,
+    view_mode_cache: Option<ViewMode>,
     was_active: bool,
 }
 
@@ -81,6 +83,7 @@ impl Default for JourneyState {
             pending_respawn: false,
             orbit_cache: None,
             cutaway_cache: None,
+            view_mode_cache: None,
             was_active: false,
         }
     }
@@ -148,7 +151,9 @@ pub fn sync_journey_mode(
         if let Ok((orbit, mut transform)) = cameras.single_mut() {
             journey.orbit_cache = Some(OrbitSnapshot::from(&*orbit));
             journey.cutaway_cache = Some(workspace.editor.wall_cutaway);
+            journey.view_mode_cache = Some(workspace.editor.view_mode);
             workspace.editor.wall_cutaway = false;
+            workspace.set_view_mode(ViewMode::Perspective3D);
             journey.spawn_at_room(&workspace);
             journey.looking = false;
             journey.apply_eye_transform(&mut transform);
@@ -162,6 +167,9 @@ pub fn sync_journey_mode(
         }
         if let Some(prev) = journey.cutaway_cache.take() {
             workspace.editor.wall_cutaway = prev;
+        }
+        if let Some(prev) = journey.view_mode_cache.take() {
+            workspace.set_view_mode(prev);
         }
         if let (Some(snap), Ok((mut orbit, mut transform))) =
             (journey.orbit_cache.take(), cameras.single_mut())

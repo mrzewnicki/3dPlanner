@@ -38,6 +38,10 @@ pub struct Workspace {
     pub pending_camera_fit: bool,
     /// Mathematical wall/slab solids from the last AI floor-plan analysis (optional).
     pub plan_solids: Option<PlanSolidGeometry>,
+    /// Geometric face that points toward true north.
+    pub north_face: WallSide,
+    /// Local time of day in hours `[0, 24)` for sun lighting.
+    pub time_of_day: f32,
     room_counter: u32,
 }
 
@@ -82,6 +86,8 @@ impl Default for Workspace {
             dirty: false,
             pending_camera_fit: false,
             plan_solids: None,
+            north_face: WallSide::North,
+            time_of_day: 14.0,
             room_counter: 1,
         };
         ws.refresh_collision_warnings();
@@ -337,6 +343,8 @@ impl Workspace {
                 selected_room: self.editor.selected_room,
                 camera_focus,
                 wall_cutaway: self.editor.wall_cutaway,
+                north_face: self.north_face,
+                time_of_day: self.time_of_day,
                 plan_walls: self
                     .plan_solids
                     .as_ref()
@@ -430,6 +438,11 @@ impl Workspace {
         self.editor.view_mode = doc.scene_config.view_mode;
         self.editor.snap = doc.scene_config.snap.clone();
         self.editor.wall_cutaway = doc.scene_config.wall_cutaway;
+        self.north_face = doc.scene_config.north_face;
+        self.time_of_day = doc.scene_config.time_of_day.clamp(0.0, 24.0);
+        if self.time_of_day >= 24.0 {
+            self.time_of_day = 0.0;
+        }
         self.editor.clear_selection();
         self.editor.clear_surface_selection();
         if let Some(room_id) = doc.scene_config.selected_room {

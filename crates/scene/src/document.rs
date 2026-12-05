@@ -1,6 +1,6 @@
 //! Versioned, Bevy-free project serialization (JSON).
 
-use domain::{EntityId, Project, ProjectId, Room, RoomId, now_utc};
+use domain::{EntityId, Project, ProjectId, Room, RoomId, WallSide, now_utc};
 use editor::{SnapSettings, ViewMode};
 use floorplan::PlanSolidWall;
 use furniture::{FurnitureDefinition, FurnitureInstance};
@@ -44,6 +44,12 @@ pub struct SceneConfig {
     /// Hide south wall in 3D for interior readability.
     #[serde(default = "default_wall_cutaway")]
     pub wall_cutaway: bool,
+    /// Geometric wall face that points toward true north (default: +Z / North).
+    #[serde(default = "default_north_face")]
+    pub north_face: WallSide,
+    /// Local time of day in hours `[0, 24)` for sun lighting (default afternoon).
+    #[serde(default = "default_time_of_day")]
+    pub time_of_day: f32,
     /// Optional architectural wall segments (with openings) reconstructed from a floor plan.
     #[serde(default)]
     pub plan_walls: Vec<PlanSolidWall>,
@@ -56,6 +62,14 @@ fn default_wall_cutaway() -> bool {
     true
 }
 
+fn default_north_face() -> WallSide {
+    WallSide::North
+}
+
+fn default_time_of_day() -> f32 {
+    14.0
+}
+
 impl Default for SceneConfig {
     fn default() -> Self {
         Self {
@@ -64,6 +78,8 @@ impl Default for SceneConfig {
             selected_room: None,
             camera_focus: [0.0, 0.0, 0.0],
             wall_cutaway: true,
+            north_face: default_north_face(),
+            time_of_day: default_time_of_day(),
             plan_walls: Vec::new(),
             plan_slabs: Vec::new(),
         }
