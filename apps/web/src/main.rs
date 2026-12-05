@@ -13,6 +13,7 @@ mod mesh_convert;
 mod library_thumbs;
 mod picking;
 mod preview3d_pass;
+mod print_export;
 mod project_io;
 mod room_render;
 mod scene_setup;
@@ -22,6 +23,7 @@ mod workflow;
 mod workspace;
 
 use ai_client::{AiUiState, poll_jobs};
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use bevy_egui::input::egui_wants_any_pointer_input;
@@ -52,6 +54,7 @@ use picking::{
     configure_selection_gizmos, draw_selection_gizmos, handle_editor_shortcuts,
     handle_pick_and_drag, handle_scroll_rotate,
 };
+use print_export::{PrintExportState, tick_print_export};
 use project_io::{PersistState, autosave_system, load_autosave_on_startup};
 use room_render::{
     setup_room_materials, sync_blueprint_presentation, sync_ceiling_visibility,
@@ -90,6 +93,7 @@ fn main() {
     .init_resource::<PersistState>()
     .init_resource::<WorkflowState>()
     .init_resource::<JourneyState>()
+    .init_resource::<PrintExportState>()
     .init_resource::<EguiViewportHole>()
     .init_resource::<AppliedLightingKey>()
     .init_resource::<Image3dUiState>()
@@ -157,6 +161,7 @@ fn main() {
                 draw_blueprint_overlay,
                 draw_selection_gizmos,
                 draw_furnish_measurement_guides,
+                tick_print_export,
                 autosave_system,
                 ai_poll_system,
                 poll_image3d_system,
@@ -184,6 +189,24 @@ fn configure_egui_manual(mut settings: Query<&mut EguiContextSettings, With<Prim
     }
 }
 
+/// Bundle shell resources so `egui_frame_system` stays within Bevy's SystemParam limit.
+#[derive(SystemParam)]
+struct EguiShellParams<'w> {
+    workspace: ResMut<'w, Workspace>,
+    persist: ResMut<'w, PersistState>,
+    ai: ResMut<'w, AiUiState>,
+    image3d: ResMut<'w, Image3dUiState>,
+    workflow: ResMut<'w, WorkflowState>,
+    journey: ResMut<'w, JourneyState>,
+    print_export: ResMut<'w, PrintExportState>,
+    viewport_hole: ResMut<'w, EguiViewportHole>,
+    preview3d: Res<'w, Preview3dPass>,
+    library_thumbs: ResMut<'w, LibraryThumbCache>,
+    drag: Res<'w, DragSession>,
+    nudge: Res<'w, NudgeGuideSession>,
+    time: Res<'w, Time>,
+}
+
 /// Draw the shell on egui's pass root so side panels shrink the free viewport rect.
 /// A second background `Ui` left that rect full-screen, so egui reported the pointer
 /// as outside the UI. Furnish inspector clicks then also ran as world picks and
@@ -193,39 +216,30 @@ fn egui_frame_system(
         (&mut EguiContext, &mut EguiInput, &mut EguiFullOutput),
         With<PrimaryEguiContext>,
     >,
-    mut workspace: ResMut<Workspace>,
-    mut persist: ResMut<PersistState>,
-    mut ai: ResMut<AiUiState>,
-    mut image3d: ResMut<Image3dUiState>,
-    mut workflow: ResMut<WorkflowState>,
-    mut journey: ResMut<JourneyState>,
+    mut shell: EguiShellParams,
     orbit_cameras: Query<&OrbitCamera, With<MainCamera>>,
     view_cameras: Query<(&Camera, &GlobalTransform), With<MainCamera>>,
     windows: Query<&Window, With<PrimaryWindow>>,
-    drag: Res<DragSession>,
-    nudge: Res<NudgeGuideSession>,
-    time: Res<Time>,
-    mut viewport_hole: ResMut<EguiViewportHole>,
-    preview3d: Res<Preview3dPass>,
-    mut library_thumbs: ResMut<LibraryThumbCache>,
 ) -> Result {
     let (mut egui_ctx, mut egui_input, mut egui_output) = egui.single_mut()?;
     let focus = project_io::camera_focus_array(&orbit_cameras);
     let raw_input = std::mem::take(&mut egui_input.0);
     let ctx = egui_ctx.get_mut();
+    let elapsed = shell.time.elapsed_secs_f64();
     let full_output = ctx.run_ui(raw_input, |ui| {
         draw_shell(
             ui,
-            &mut workspace,
-            &mut persist,
-            &mut ai,
-            &mut image3d,
-            &mut workflow,
-            &mut journey,
+            &mut shell.workspace,
+            &mut shell.persist,
+            &mut shell.ai,
+            &mut shell.image3d,
+            &mut shell.workflow,
+            &mut shell.journey,
+            &mut shell.print_export,
             focus,
-            &mut viewport_hole,
-            &preview3d,
-            &mut library_thumbs,
+            &mut shell.viewport_hole,
+            &shell.preview3d,
+            &mut shell.library_thumbs,
         );
         let Ok(window) = windows.single() else {
             return;
@@ -233,15 +247,29 @@ fn egui_frame_system(
         let Ok((camera, cam_tf)) = view_cameras.single() else {
             return;
         };
-        draw_blueprint_labels(ui.ctx(), &workflow, &workspace, window, camera, cam_tf);
-        draw_room_floor_labels(ui.ctx(), &workflow, &workspace, window, camera, cam_tf);
+        draw_blueprint_labels(
+            ui.ctx(),
+            &shell.workflow,
+            &shell.workspace,
+            window,
+            camera,
+            cam_tf,
+        );
+        draw_room_floor_labels(
+            ui.ctx(),
+            &shell.workflow,
+            &shell.workspace,
+            window,
+            camera,
+            cam_tf,
+        );
         draw_furnish_guide_labels(
             ui.ctx(),
-            &workflow,
-            &drag,
-            &nudge,
-            time.elapsed_secs_f64(),
-            &workspace,
+            &shell.workflow,
+            &shell.drag,
+            &shell.nudge,
+            elapsed,
+            &shell.workspace,
             window,
             camera,
             cam_tf,

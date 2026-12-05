@@ -1,4 +1,4 @@
-//! Multi-stage editor pipeline: Project → Layout → Decorate → Furnish → Journey.
+//! Multi-stage editor pipeline: Project → Layout → Decorate → Furnish → Journey → Export.
 
 use bevy::prelude::Resource;
 use furniture::FurnitureCategory;
@@ -13,6 +13,7 @@ pub enum WorkflowStage {
     Decorate,
     Furnish,
     Journey,
+    Export,
 }
 
 #[derive(Debug, Resource)]
@@ -96,5 +97,9 @@ impl WorkflowState {
     pub fn go_journey(&mut self, workspace: &mut Workspace) {
         workspace.clear_all_selection();
         self.set_stage(WorkflowStage::Journey, workspace);
+    }
+
+    pub fn go_export(&mut self, workspace: &mut Workspace) {
+        self.set_stage(WorkflowStage::Export, workspace);
     }
 }

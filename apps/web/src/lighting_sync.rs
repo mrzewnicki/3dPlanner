@@ -10,10 +10,14 @@ use crate::workspace::Workspace;
 
 const SUN_DISTANCE: f32 = 40.0;
 
+/// Flat ambient used when the user disables lighting (no sun/fill, ignore TOD).
+const FLAT_AMBIENT_BRIGHTNESS: f32 = 420.0;
+
 #[derive(Resource, Default)]
 pub struct AppliedLightingKey {
     north_face: Option<WallSide>,
     time_of_day: f32,
+    lighting_enabled: bool,
     blueprint: bool,
     initialized: bool,
 }
@@ -31,6 +35,26 @@ fn light_transform(direction: Vec3) -> Transform {
     Transform::from_translation(dir * SUN_DISTANCE).looking_at(Vec3::ZERO, Vec3::Y)
 }
 
+fn disable_directional_lights(
+    sun_q: &mut Query<
+        (&mut Transform, &mut DirectionalLight),
+        (With<SceneSun>, Without<SceneFillLight>),
+    >,
+    fill_q: &mut Query<
+        (&mut Transform, &mut DirectionalLight),
+        (With<SceneFillLight>, Without<SceneSun>),
+    >,
+) {
+    for (_, mut light) in sun_q.iter_mut() {
+        light.illuminance = 0.0;
+        light.shadow_maps_enabled = false;
+    }
+    for (_, mut light) in fill_q.iter_mut() {
+        light.illuminance = 0.0;
+        light.shadow_maps_enabled = false;
+    }
+}
+
 pub fn sync_scene_lighting(
     workspace: Res<Workspace>,
     workflow: Res<WorkflowState>,
@@ -46,10 +70,12 @@ pub fn sync_scene_lighting(
     >,
 ) {
     let blueprint = workflow.blueprint_active();
+    let lighting_enabled = workspace.lighting_enabled;
     let north = workspace.north_face;
     let time = workspace.time_of_day;
     if applied.initialized
         && applied.blueprint == blueprint
+        && applied.lighting_enabled == lighting_enabled
         && applied.north_face == Some(north)
         && (applied.time_of_day - time).abs() < 1e-4
     {
@@ -57,19 +83,22 @@ pub fn sync_scene_lighting(
     }
     applied.initialized = true;
     applied.blueprint = blueprint;
+    applied.lighting_enabled = lighting_enabled;
     applied.north_face = Some(north);
     applied.time_of_day = time;
 
+    // Blueprint forces lights fully off (materials are unlit).
     if blueprint {
         ambient.brightness = 0.0;
-        for (_, mut light) in &mut sun_q {
-            light.illuminance = 0.0;
-            light.shadow_maps_enabled = false;
-        }
-        for (_, mut light) in &mut fill_q {
-            light.illuminance = 0.0;
-            light.shadow_maps_enabled = false;
-        }
+        disable_directional_lights(&mut sun_q, &mut fill_q);
+        return;
+    }
+
+    // User lighting off: ignore TOD — no sun/fill, flat ambient only.
+    if !lighting_enabled {
+        ambient.color = Color::srgb(1.0, 1.0, 1.0);
+        ambient.brightness = FLAT_AMBIENT_BRIGHTNESS;
+        disable_directional_lights(&mut sun_q, &mut fill_q);
         return;
     }
 

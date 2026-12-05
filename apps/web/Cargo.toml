@@ -19,6 +19,7 @@ floorplan = { workspace = true }
 furniture = { workspace = true }
 collision = { workspace = true }
 scene = { workspace = true }
+print = { workspace = true }
 glam = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -36,4 +37,4 @@ console_error_panic_hook = { workspace = true }
 wasm-bindgen = { workspace = true }
 wasm-bindgen-futures = "0.4"
 js-sys = "0.3"
-web-sys = { version = "0.3", features = ["Window", "Storage", "Document", "HtmlInputElement", "File", "FileList", "FileReader", "Blob", "FormData", "Request", "RequestInit", "RequestMode", "Response", "Headers"] }
+web-sys = { version = "0.3", features = ["Window", "Storage", "Document", "HtmlElement", "HtmlAnchorElement", "HtmlCanvasElement", "HtmlInputElement", "Element", "File", "FileList", "FileReader", "Blob", "BlobPropertyBag", "Url", "CssStyleDeclaration", "FormData", "Request", "RequestInit", "RequestMode", "Response", "Headers"] }

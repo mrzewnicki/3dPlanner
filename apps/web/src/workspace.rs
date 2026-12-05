@@ -47,6 +47,8 @@ pub struct Workspace {
     pub north_face: WallSide,
     /// Local time of day in hours `[0, 24)` for sun lighting.
     pub time_of_day: f32,
+    /// When false, scene lights are off (flat ambient); time of day is ignored.
+    pub lighting_enabled: bool,
     room_counter: u32,
 }
 
@@ -102,6 +104,7 @@ impl Default for Workspace {
             plan_solids: None,
             north_face: WallSide::North,
             time_of_day: 14.0,
+            lighting_enabled: true,
             room_counter: 1,
         };
         ws.refresh_collision_warnings();
@@ -362,6 +365,7 @@ impl Workspace {
                 wall_cutaway: self.editor.wall_cutaway,
                 north_face: self.north_face,
                 time_of_day: self.time_of_day,
+                lighting_enabled: self.lighting_enabled,
                 plan_walls: self
                     .plan_solids
                     .as_ref()
@@ -459,6 +463,7 @@ impl Workspace {
         if self.time_of_day >= 24.0 {
             self.time_of_day = 0.0;
         }
+        self.lighting_enabled = doc.scene_config.lighting_enabled;
         self.editor.clear_selection();
         self.editor.clear_surface_selection();
         if let Some(room_id) = doc.scene_config.selected_room {

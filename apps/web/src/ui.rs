@@ -1,4 +1,4 @@
-//! Application shell: staged Project → Layout → Decorate → Furnish → Journey workflow.
+//! Application shell: staged Project → Layout → Decorate → Furnish → Journey → Export workflow.
 
 use bevy::prelude::*;
 use bevy_egui::egui;
@@ -22,6 +22,9 @@ use crate::image3d_client::{
 use crate::library_thumbs::LibraryThumbCache;
 use crate::preview3d_pass::Preview3dPass;
 use crate::journey::JourneyState;
+use crate::print_export::{
+    PrintExportState, export_left_lower, export_left_upper, export_right_lower, export_right_upper,
+};
 use crate::project_io::{
     PersistState, delete_local_project, list_local_projects, load_from_server, load_local,
     pick_open_path, pick_save_path, save_local, save_to_server,
@@ -61,6 +64,7 @@ pub fn draw_shell(
     mut image3d: &mut Image3dUiState,
     mut workflow: &mut WorkflowState,
     mut journey: &mut JourneyState,
+    mut print_export: &mut PrintExportState,
     focus: [f32; 3],
     viewport_hole: &mut EguiViewportHole,
     preview3d: &Preview3dPass,
@@ -209,6 +213,13 @@ pub fn draw_shell(
                 {
                     workflow.go_journey(&mut workspace);
                 }
+                if ui
+                    .selectable_label(stage == WorkflowStage::Export, "Export")
+                    .on_hover_text("Generate a printable PDF of the plan")
+                    .clicked()
+                {
+                    workflow.go_export(&mut workspace);
+                }
             });
             let measured = stage_buttons.response.rect.width();
             ui.ctx()
@@ -255,6 +266,12 @@ pub fn draw_shell(
                     (WorkflowStage::Journey, ColumnSlot::Lower) => {
                         journey_left_lower(ui);
                     }
+                    (WorkflowStage::Export, ColumnSlot::Upper) => {
+                        export_left_upper(ui, &mut print_export, &workspace);
+                    }
+                    (WorkflowStage::Export, ColumnSlot::Lower) => {
+                        export_left_lower(ui);
+                    }
                 }
             });
         });
@@ -294,6 +311,12 @@ pub fn draw_shell(
                     }
                     (WorkflowStage::Journey, ColumnSlot::Lower) => {
                         journey_right_lower(ui);
+                    }
+                    (WorkflowStage::Export, ColumnSlot::Upper) => {
+                        export_right_upper(ui, &print_export);
+                    }
+                    (WorkflowStage::Export, ColumnSlot::Lower) => {
+                        export_right_lower(ui, &workspace);
                     }
                 }
             });
@@ -445,28 +468,35 @@ pub fn draw_shell(
                         "WASD: walk · Shift: sprint · LMB: look · Esc: release look · walls & furniture block",
                     );
                 }
+                WorkflowStage::Export => {
+                    ui.label(
+                        "Export: choose A3/A4 · Vector or Blueprint capture · Generate PDF",
+                    );
+                }
             }
             ui.separator();
             ui.label(format!("View: {}", workspace.editor.view_mode.label()));
             ui.separator();
             {
-                let h = workspace.time_of_day.floor() as u32;
-                let m = ((workspace.time_of_day.fract() * 60.0).round() as u32).min(59);
-                let period = sample_sun(
-                    workspace.time_of_day,
-                    WallSide::north_yaw_radians(workspace.north_face),
-                )
-                .period
-                .label();
-                ui.weak(format!(
-                    "N: {} · {h:02}:{m:02} ({period})",
-                    match workspace.north_face {
-                        WallSide::South => "plan top",
-                        WallSide::North => "plan bottom",
-                        WallSide::West => "plan left",
-                        WallSide::East => "plan right",
-                    }
-                ));
+                let north_label = match workspace.north_face {
+                    WallSide::South => "plan top",
+                    WallSide::North => "plan bottom",
+                    WallSide::West => "plan left",
+                    WallSide::East => "plan right",
+                };
+                if workspace.lighting_enabled {
+                    let h = workspace.time_of_day.floor() as u32;
+                    let m = ((workspace.time_of_day.fract() * 60.0).round() as u32).min(59);
+                    let period = sample_sun(
+                        workspace.time_of_day,
+                        WallSide::north_yaw_radians(workspace.north_face),
+                    )
+                    .period
+                    .label();
+                    ui.weak(format!("N: {north_label} · {h:02}:{m:02} ({period})"));
+                } else {
+                    ui.weak(format!("N: {north_label} · Lighting off"));
+                }
             }
             ui.separator();
             ui.weak(format!(
@@ -759,9 +789,23 @@ fn orientation_lighting_panel(ui: &mut Ui, workspace: &mut Workspace) {
     draw_compass_widget(ui, workspace.north_face);
 
     ui.add_space(6.0);
+    ui.horizontal(|ui| {
+        let mut lighting = workspace.lighting_enabled;
+        if ui
+            .checkbox(&mut lighting, "Lighting")
+            .on_hover_text("When off, sun/fill are disabled (flat look); time of day is ignored")
+            .changed()
+        {
+            workspace.lighting_enabled = lighting;
+            workspace.dirty = true;
+        }
+    });
+
     let mut hour = workspace.time_of_day;
+    let tod_enabled = workspace.lighting_enabled;
     let changed = ui
-        .add(
+        .add_enabled(
+            tod_enabled,
             egui::Slider::new(&mut hour, 0.0..=23.99)
                 .text("Time of day")
                 .suffix(" h"),
@@ -771,10 +815,14 @@ fn orientation_lighting_panel(ui: &mut Ui, workspace: &mut Workspace) {
         workspace.time_of_day = hour;
         workspace.dirty = true;
     }
-    let h = hour.floor() as u32;
-    let m = ((hour.fract() * 60.0).round() as u32).min(59);
-    let sample = sample_sun(hour, WallSide::north_yaw_radians(workspace.north_face));
-    ui.weak(format!("{h:02}:{m:02} · Sun: {}", sample.period.label()));
+    if tod_enabled {
+        let h = hour.floor() as u32;
+        let m = ((hour.fract() * 60.0).round() as u32).min(59);
+        let sample = sample_sun(hour, WallSide::north_yaw_radians(workspace.north_face));
+        ui.weak(format!("{h:02}:{m:02} · Sun: {}", sample.period.label()));
+    } else {
+        ui.weak("Lights off · flat ambient (time of day unused)");
+    }
 }
 
 fn draw_compass_widget(ui: &mut Ui, north_face: WallSide) {

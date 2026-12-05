@@ -59,7 +59,8 @@ Post-MVP backlog listed under Phase 8.
 │   ├── collision           # soft collision warnings + snap / floor ray helpers
 │   ├── ai                  # provider traits only
 │   ├── storage             # repository traits + in-memory stub
-│   └── persistence         # SQLx connect helpers
+│   ├── persistence         # SQLx connect helpers
+│   └── print               # Bevy-free PDF plan export (vector + capture embed)
 ├── assets/
 ├── migrations/             # SQL placeholders for Phase 2
 ├── docker-compose.yml      # PostgreSQL 16
@@ -182,11 +183,21 @@ Post-MVP backlog listed under Phase 8.
 
 **Validated:** `cargo fmt` / `check --workspace` / `test --workspace` / `build -p web -p server` · `cargo check -p web --target wasm32-unknown-unknown`
 
+### PDF plan export (post-MVP)
+
+Workflow tab **Export** (after Journey): A3/A4 landscape PDF via `crates/print` (`pdf-writer`, WASM-safe).
+
+- **Vector plan** — rooms, openings, dimensions (cm), names, scale bar, optional furniture footprints
+- **Blueprint capture** — temporary TopDown2D + blueprint + viewport crop → PNG embedded in PDF
+- Download: native `rfd` / WASM `Blob` + `<a download>`
+
+**Validate:** `cargo test -p print` · `cargo check -p web` · `cargo check -p web --target wasm32-unknown-unknown`
+
 ### Post-MVP backlog (not in Phase 8)
 
 - Full auth / multi-tenant SaaS
 - Real S3 (or cloud) asset backend beyond the `AssetStore` stub
-- PDF floor-plan ingest / rendering
+- PDF floor-plan ingest (import); **export** is available via workflow tab Export (`crates/print` + apps/web)
 - Multi-user collaboration
 - AI-assisted fill-in on retrieved product HTML (optional)
 - Hard collision blocks / walkability

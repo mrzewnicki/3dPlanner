@@ -16,6 +16,7 @@ members = [
     "crates/image3d",
     "crates/storage",
     "crates/persistence",
+    "crates/print",
 ]
 default-members = ["apps/web", "apps/server"]
 
@@ -77,6 +78,7 @@ persistence = { path = "crates/persistence" }
 ai = { path = "crates/ai" }
 product = { path = "crates/product" }
 image3d = { path = "crates/image3d" }
+print = { path = "crates/print" }
 url = "2.5"
 
 [profile.dev]

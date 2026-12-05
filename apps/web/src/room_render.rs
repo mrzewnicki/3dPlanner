@@ -18,6 +18,7 @@ use crate::surface_materials::{
     decode_texture_image, finish_to_material, generate_preset_image, preset_texture_key,
     wall_face_to_side, wall_side_to_kind, write_shared_room_material,
 };
+use crate::print_export::PrintExportState;
 use crate::workflow::{WorkflowStage, WorkflowState};
 use crate::workspace::Workspace;
 
@@ -843,13 +844,17 @@ pub fn sync_door_leaf_open(
 /// Lower only exterior perimeter walls facing the camera in 3D when cutaway is enabled
 /// (to a 35 cm low plinth wall so the full perimeter & entrance door remain clearly visible).
 /// Interior partition walls stay at full height so room divisions are always clear.
+/// During blueprint PDF capture, walls are flattened so the orthographic plan reads as 2D.
 pub fn sync_wall_cutaway(
     workspace: Res<Workspace>,
+    export: Res<PrintExportState>,
     cameras: Query<&OrbitCamera, With<MainCamera>>,
     mut walls: Query<(&RoomWallPart, &mut Visibility, &mut Transform)>,
 ) {
-    let cutaway =
-        workspace.editor.wall_cutaway && workspace.editor.view_mode == ViewMode::Perspective3D;
+    let plan_flatten = export.is_blueprint_capturing();
+    let cutaway = !plan_flatten
+        && workspace.editor.wall_cutaway
+        && workspace.editor.view_mode == ViewMode::Perspective3D;
     let cam_dir = cameras
         .single()
         .map(|orbit| (orbit.eye() - orbit.focus).normalize_or_zero())
@@ -862,6 +867,13 @@ pub fn sync_wall_cutaway(
                 .map(|n| n.dot(cam_dir) > 0.25)
                 .unwrap_or(false);
         *visibility = Visibility::Inherited;
-        transform.scale.y = if lower { 0.14 } else { 1.0 };
+        transform.scale.y = if plan_flatten {
+            // ~5 cm plinth: wall tops read as plan thickness, not tall 3D boxes.
+            0.02
+        } else if lower {
+            0.14
+        } else {
+            1.0
+        };
     }
 }

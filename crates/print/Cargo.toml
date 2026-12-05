@@ -1,0 +1,17 @@
+[package]
+name = "print"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+description = "Bevy-free PDF plan export (vector + image embed), WASM-safe"
+
+[dependencies]
+pdf-writer = "0.15"
+glam = { workspace = true }
+image = { workspace = true }
+miniz_oxide = "0.8"
+thiserror = { workspace = true }
+
+[dev-dependencies]

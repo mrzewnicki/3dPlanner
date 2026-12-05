@@ -50,6 +50,9 @@ pub struct SceneConfig {
     /// Local time of day in hours `[0, 24)` for sun lighting (default afternoon).
     #[serde(default = "default_time_of_day")]
     pub time_of_day: f32,
+    /// When false, scene sun/fill are off (flat ambient only); time of day is ignored.
+    #[serde(default = "default_lighting_enabled")]
+    pub lighting_enabled: bool,
     /// Optional architectural wall segments (with openings) reconstructed from a floor plan.
     #[serde(default)]
     pub plan_walls: Vec<PlanSolidWall>,
@@ -70,6 +73,10 @@ fn default_time_of_day() -> f32 {
     14.0
 }
 
+fn default_lighting_enabled() -> bool {
+    true
+}
+
 impl Default for SceneConfig {
     fn default() -> Self {
         Self {
@@ -80,6 +87,7 @@ impl Default for SceneConfig {
             wall_cutaway: true,
             north_face: default_north_face(),
             time_of_day: default_time_of_day(),
+            lighting_enabled: default_lighting_enabled(),
             plan_walls: Vec::new(),
             plan_slabs: Vec::new(),
         }

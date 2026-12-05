@@ -5423,6 +5423,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "pdf-writer"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f5e456864a7a304047bff84977dc6fb162bd956475d40ba50b2dcecaada7f753"
+dependencies = [
+ "bitflags 2.13.2",
+ "itoa",
+ "memchr",
+ "ryu",
+]
+
+[[package]]
 name = "peniko"
 version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5602,6 +5614,17 @@ name = "presser"
 version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e8cf8e6a8aa66ce33f63993ffc4ea4271eb5b0530a9002db8455ea6050c77bfa"
+
+[[package]]
+name = "print"
+version = "0.1.0"
+dependencies = [
+ "glam 0.30.10",
+ "image",
+ "miniz_oxide 0.8.9",
+ "pdf-writer",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "proc-macro-crate"
@@ -7720,6 +7743,7 @@ dependencies = [
  "glam 0.30.10",
  "image",
  "js-sys",
+ "print",
  "rfd",
  "scene",
  "serde",
