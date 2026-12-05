@@ -1,12 +1,10 @@
 //! Furnish-stage measurement guides while dragging or arrow-nudging furniture.
 
 use bevy::prelude::*;
-use bevy::window::PrimaryWindow;
 use bevy_egui::egui;
 use collision::{GuideKind, GuideSegment, measurement_guides};
 use domain::{EntityId, LengthUnit};
 
-use crate::MainCamera;
 use crate::measurement_draw::{
     GUIDE_FURNITURE, GUIDE_SNAPPED, GUIDE_WALL, dimension_line, format_len, world_to_egui,
 };
@@ -93,29 +91,23 @@ pub fn draw_furnish_measurement_guides(
 
 /// Screen-space cm labels at guide midpoints.
 pub fn draw_furnish_guide_labels(
-    mut contexts: bevy_egui::EguiContexts,
-    workflow: Res<WorkflowState>,
-    drag: Res<DragSession>,
-    nudge: Res<NudgeGuideSession>,
-    time: Res<Time>,
-    workspace: Res<Workspace>,
-    windows: Query<&Window, With<PrimaryWindow>>,
-    cameras: Query<(&Camera, &GlobalTransform), With<MainCamera>>,
-) -> Result {
+    ctx: &egui::Context,
+    workflow: &WorkflowState,
+    drag: &DragSession,
+    nudge: &NudgeGuideSession,
+    now_secs: f64,
+    workspace: &Workspace,
+    window: &Window,
+    camera: &Camera,
+    cam_tf: &GlobalTransform,
+) {
     if workflow.stage != WorkflowStage::Furnish {
-        return Ok(());
+        return;
     }
-    let guides = active_guides(&drag, &nudge, &workspace, time.elapsed_secs_f64());
+    let guides = active_guides(drag, nudge, workspace, now_secs);
     if guides.is_empty() {
-        return Ok(());
+        return;
     }
-    let Ok(window) = windows.single() else {
-        return Ok(());
-    };
-    let Ok((camera, cam_tf)) = cameras.single() else {
-        return Ok(());
-    };
-    let ctx = contexts.ctx_mut()?;
     let painter = ctx.layer_painter(egui::LayerId::new(
         egui::Order::Foreground,
         egui::Id::new("furnish_guide_labels"),
@@ -148,6 +140,4 @@ pub fn draw_furnish_guide_labels(
             color,
         );
     }
-
-    Ok(())
 }

@@ -2,7 +2,6 @@
 //! Visualization-only — does not alter domain geometry.
 
 use bevy::prelude::*;
-use bevy::window::PrimaryWindow;
 use bevy_egui::egui;
 use domain::LengthUnit;
 
@@ -47,22 +46,16 @@ pub fn draw_blueprint_overlay(
 
 /// Screen-space dimension / room labels (engineering typography via egui).
 pub fn draw_blueprint_labels(
-    mut contexts: bevy_egui::EguiContexts,
-    workflow: Res<WorkflowState>,
-    workspace: Res<Workspace>,
-    windows: Query<&Window, With<PrimaryWindow>>,
-    cameras: Query<(&Camera, &GlobalTransform), With<MainCamera>>,
-) -> Result {
+    ctx: &egui::Context,
+    workflow: &WorkflowState,
+    workspace: &Workspace,
+    window: &Window,
+    camera: &Camera,
+    cam_tf: &GlobalTransform,
+) {
     if !workflow.blueprint_active() {
-        return Ok(());
+        return;
     }
-    let Ok(window) = windows.single() else {
-        return Ok(());
-    };
-    let Ok((camera, cam_tf)) = cameras.single() else {
-        return Ok(());
-    };
-    let ctx = contexts.ctx_mut()?;
     let painter = ctx.layer_painter(egui::LayerId::new(
         egui::Order::Foreground,
         egui::Id::new("blueprint_labels"),
@@ -128,8 +121,6 @@ pub fn draw_blueprint_labels(
             );
         }
     }
-
-    Ok(())
 }
 
 fn layout_bounds(workspace: &Workspace) -> Option<(f32, f32, f32, f32)> {
@@ -151,22 +142,16 @@ fn layout_bounds(workspace: &Workspace) -> Option<(f32, f32, f32, f32)> {
 
 /// Soft room names centered on each floor when the toggle is on.
 pub fn draw_room_floor_labels(
-    mut contexts: bevy_egui::EguiContexts,
-    workflow: Res<WorkflowState>,
-    workspace: Res<Workspace>,
-    windows: Query<&Window, With<PrimaryWindow>>,
-    cameras: Query<(&Camera, &GlobalTransform), With<MainCamera>>,
-) -> Result {
+    ctx: &egui::Context,
+    workflow: &WorkflowState,
+    workspace: &Workspace,
+    window: &Window,
+    camera: &Camera,
+    cam_tf: &GlobalTransform,
+) {
     if !workflow.room_labels_active() {
-        return Ok(());
+        return;
     }
-    let Ok(window) = windows.single() else {
-        return Ok(());
-    };
-    let Ok((camera, cam_tf)) = cameras.single() else {
-        return Ok(());
-    };
-    let ctx = contexts.ctx_mut()?;
     let painter = ctx.layer_painter(egui::LayerId::new(
         egui::Order::Foreground,
         egui::Id::new("room_floor_labels"),
@@ -225,16 +210,8 @@ pub fn draw_room_floor_labels(
                 outline_inner,
             );
         }
-        painter.text(
-            screen,
-            egui::Align2::CENTER_CENTER,
-            name,
-            font,
-            fill,
-        );
+        painter.text(screen, egui::Align2::CENTER_CENTER, name, font, fill);
     }
-
-    Ok(())
 }
 
 fn draw_blueprint_grid(gizmos: &mut Gizmos) {

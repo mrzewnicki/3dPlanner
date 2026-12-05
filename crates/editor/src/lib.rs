@@ -61,6 +61,7 @@ impl EditorState {
         self.selection.clear();
         self.selection.push(id);
         self.selected_furniture = Some(id);
+        self.selected_surface = None;
     }
 
     pub fn clear_selection(&mut self) {
@@ -93,6 +94,7 @@ impl EditorState {
         self.selected_furniture = Some(id);
         self.selection.clear();
         self.selection.push(id);
+        self.selected_surface = None;
         self.tool = EditorTool::Select;
     }
 
@@ -106,6 +108,8 @@ impl EditorState {
         } else {
             self.selection.push(id);
             self.selected_furniture = Some(id);
+            // Entering a furniture selection clears Decorate surface highlight.
+            self.selected_surface = None;
         }
         self.tool = EditorTool::Select;
     }

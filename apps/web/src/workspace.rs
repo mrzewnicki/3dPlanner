@@ -8,11 +8,11 @@ use domain::{
     EntityId, Opening, OpeningKind, Project, Room, RoomId, SurfaceFinish, SurfaceKind, WallSide,
 };
 use editor::{CommandHistory, EditCommand, EditorState, ViewMode};
+use floorplan::PlanSolidWall;
 use furniture::{
     FurnitureDefinition, FurnitureInstance, default_library, find_definition,
     is_builtin_definition_id,
 };
-use floorplan::PlanSolidWall;
 use glam::{Vec2, Vec3};
 use scene::{AssetRef, DocumentError, EmbeddedTexture, ProjectDocument, SceneConfig};
 use std::collections::HashMap;
@@ -39,6 +39,8 @@ pub struct Workspace {
     pub dirty: bool,
     /// When true, the camera system should frame all rooms once.
     pub pending_camera_fit: bool,
+    /// One-shot camera framing for a list double-click (room / surface / furniture).
+    pub pending_camera_focus: Option<CameraFocusTarget>,
     /// Mathematical wall/slab solids from the last AI floor-plan analysis (optional).
     pub plan_solids: Option<PlanSolidGeometry>,
     /// Geometric face that points toward true north.
@@ -53,6 +55,17 @@ pub struct Workspace {
 pub struct TextureBytes {
     pub mime: String,
     pub data: Vec<u8>,
+}
+
+/// Target for a one-shot orbit-camera focus (UI list double-click).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CameraFocusTarget {
+    Room(RoomId),
+    Surface {
+        room_id: RoomId,
+        kind: SurfaceKind,
+    },
+    Furniture(EntityId),
 }
 
 /// Render-ready plan solids (AI geometry mapped into floorplan builders).
@@ -88,6 +101,7 @@ impl Default for Workspace {
             textures: HashMap::new(),
             dirty: false,
             pending_camera_fit: false,
+            pending_camera_focus: None,
             plan_solids: None,
             north_face: WallSide::North,
             time_of_day: 14.0,
@@ -141,10 +155,6 @@ impl Workspace {
     pub fn selected_furniture(&self) -> Option<&FurnitureInstance> {
         let id = self.editor.selected_furniture?;
         self.furniture.iter().find(|f| f.id == id)
-    }
-
-    pub fn furniture_in_room(&self, room_id: RoomId) -> impl Iterator<Item = &FurnitureInstance> {
-        self.furniture.iter().filter(move |f| f.room_id == room_id)
     }
 
     pub fn catalog_def(&self, id: &str) -> Option<&FurnitureDefinition> {
@@ -276,13 +286,20 @@ impl Workspace {
                 }
             }
             EditCommand::SetSurfaceFinish {
-                room_id,
-                kind,
-                to,
-                ..
+                room_id, kind, to, ..
             } => {
                 if let Some(room) = self.rooms.iter_mut().find(|r| r.id == room_id) {
                     room.set_surface_finish(kind, to);
+                    self.mark_materials_dirty();
+                }
+            }
+            EditCommand::SetSurfaceFinishBatch {
+                room_id, changes, ..
+            } => {
+                if let Some(room) = self.rooms.iter_mut().find(|r| r.id == room_id) {
+                    for (kind, _, to) in changes {
+                        room.set_surface_finish(kind, to);
+                    }
                     self.mark_materials_dirty();
                 }
             }
@@ -415,21 +432,20 @@ impl Workspace {
         doc.validate()?;
         self.project = doc.project;
         self.rooms = doc.rooms;
-        self.plan_solids = if !doc.scene_config.plan_walls.is_empty()
-            || !doc.scene_config.plan_slabs.is_empty()
-        {
-            Some(PlanSolidGeometry {
-                walls: doc.scene_config.plan_walls,
-                slabs: doc
-                    .scene_config
-                    .plan_slabs
-                    .into_iter()
-                    .map(|poly| poly.into_iter().map(|p| Vec2::new(p[0], p[1])).collect())
-                    .collect(),
-            })
-        } else {
-            None
-        };
+        self.plan_solids =
+            if !doc.scene_config.plan_walls.is_empty() || !doc.scene_config.plan_slabs.is_empty() {
+                Some(PlanSolidGeometry {
+                    walls: doc.scene_config.plan_walls,
+                    slabs: doc
+                        .scene_config
+                        .plan_slabs
+                        .into_iter()
+                        .map(|poly| poly.into_iter().map(|p| Vec2::new(p[0], p[1])).collect())
+                        .collect(),
+                })
+            } else {
+                None
+            };
         self.furniture = doc.furniture;
         for def in doc.furniture_definitions {
             if let Some(slot) = self.catalog.iter_mut().find(|d| d.id == def.id) {
@@ -493,9 +509,44 @@ impl Workspace {
         });
     }
 
+    /// Copy the selected wall's finish onto every wall of that same room (single undo step).
+    pub fn apply_selected_wall_finish_to_all_walls(&mut self) -> bool {
+        let Some(room_id) = self.editor.selected_room else {
+            return false;
+        };
+        let Some(kind) = self.editor.selected_surface.filter(|k| k.is_wall()) else {
+            return false;
+        };
+        let Some(room) = self.rooms.iter().find(|r| r.id == room_id) else {
+            return false;
+        };
+        let finish = room.surface_finish(kind).clone();
+        let changes: Vec<(SurfaceKind, SurfaceFinish, SurfaceFinish)> = SurfaceKind::WALLS
+            .into_iter()
+            .filter_map(|wall| {
+                let from = room.surface_finish(wall).clone();
+                if from == finish {
+                    None
+                } else {
+                    Some((wall, from, finish.clone()))
+                }
+            })
+            .collect();
+        if changes.is_empty() {
+            return false;
+        }
+        self.execute(EditCommand::SetSurfaceFinishBatch { room_id, changes });
+        // Rebuild plan-solid tags so wall meshes resolve to this room's edges only.
+        if self.plan_solids.is_some() {
+            self.mark_geometry_dirty();
+        }
+        true
+    }
+
     pub fn add_texture(&mut self, mime: String, data: Vec<u8>) -> String {
         let id = format!("tex_{}", uuid_v4_simple());
-        self.textures.insert(id.clone(), TextureBytes { mime, data });
+        self.textures
+            .insert(id.clone(), TextureBytes { mime, data });
         self.mark_materials_dirty();
         self.dirty = true;
         id
@@ -532,6 +583,27 @@ impl Workspace {
         if self.rooms.iter().any(|r| r.id == id) {
             self.editor.select_room(id);
             self.refresh_collision_warnings();
+        }
+    }
+
+    /// Select a room and clear surface selection so the room wireframe outline is shown.
+    pub fn select_room_for_focus(&mut self, id: RoomId) {
+        self.select_room(id);
+        self.editor.clear_surface_selection();
+        self.mark_materials_dirty();
+        self.pending_camera_focus = Some(CameraFocusTarget::Room(id));
+    }
+
+    pub fn focus_selected_surface(&mut self) {
+        if let (Some(room_id), Some(kind)) = (self.editor.selected_room, self.editor.selected_surface)
+        {
+            self.pending_camera_focus = Some(CameraFocusTarget::Surface { room_id, kind });
+        }
+    }
+
+    pub fn focus_furniture(&mut self, id: EntityId) {
+        if self.furniture.iter().any(|f| f.id == id) {
+            self.pending_camera_focus = Some(CameraFocusTarget::Furniture(id));
         }
     }
 
@@ -672,18 +744,37 @@ impl Workspace {
 
     pub fn select_furniture(&mut self, id: EntityId) {
         if self.furniture.iter().any(|f| f.id == id) {
+            let had_surface = self.editor.selected_surface.is_some();
             self.editor.select_furniture(id);
+            if had_surface {
+                self.mark_materials_dirty();
+            }
         }
     }
 
     pub fn toggle_furniture_selection(&mut self, id: EntityId) {
         if self.furniture.iter().any(|f| f.id == id) {
+            let had_surface = self.editor.selected_surface.is_some();
             self.editor.toggle_furniture_selection(id);
+            if had_surface && self.editor.selected_surface.is_none() {
+                self.mark_materials_dirty();
+            }
         }
     }
 
     pub fn clear_furniture_selection(&mut self) {
         self.editor.clear_selection();
+    }
+
+    /// Clear furniture, surface, and room selection (e.g. when entering Journey).
+    pub fn clear_all_selection(&mut self) {
+        let had_surface = self.editor.selected_surface.is_some();
+        self.editor.clear_selection();
+        self.editor.clear_surface_selection();
+        self.editor.clear_room_selection();
+        if had_surface {
+            self.mark_materials_dirty();
+        }
     }
 
     /// Move selected furniture (inspector); snaps and records undo (coalesced while dragging).
@@ -743,8 +834,7 @@ impl Workspace {
             }
             self.mark_furniture_transform_dirty();
             self.refresh_collision_warnings();
-            self.history
-                .push(EditCommand::MoveFurnitureBatch { moves });
+            self.history.push(EditCommand::MoveFurnitureBatch { moves });
             self.dirty = true;
         }
     }
@@ -900,16 +990,8 @@ fn base64_decode(s: &str) -> Option<Vec<u8>> {
     for chunk in bytes.chunks(4) {
         let a = val(chunk[0])?;
         let b = val(chunk[1])?;
-        let c = if chunk[2] == b'=' {
-            0
-        } else {
-            val(chunk[2])?
-        };
-        let d = if chunk[3] == b'=' {
-            0
-        } else {
-            val(chunk[3])?
-        };
+        let c = if chunk[2] == b'=' { 0 } else { val(chunk[2])? };
+        let d = if chunk[3] == b'=' { 0 } else { val(chunk[3])? };
         let n = ((a as u32) << 18) | ((b as u32) << 12) | ((c as u32) << 6) | (d as u32);
         out.push(((n >> 16) & 255) as u8);
         if chunk[2] != b'=' {

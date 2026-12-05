@@ -41,6 +41,17 @@ impl SurfaceKind {
         SurfaceKind::Wall(WallSide::East),
         SurfaceKind::Wall(WallSide::West),
     ];
+
+    pub const WALLS: [SurfaceKind; 4] = [
+        SurfaceKind::Wall(WallSide::North),
+        SurfaceKind::Wall(WallSide::South),
+        SurfaceKind::Wall(WallSide::East),
+        SurfaceKind::Wall(WallSide::West),
+    ];
+
+    pub fn is_wall(self) -> bool {
+        matches!(self, Self::Wall(_))
+    }
 }
 
 /// Paint / texture assignment for one surface.

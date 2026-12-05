@@ -1,52 +1,69 @@
 //! Application shell: staged Project → Layout → Decorate → Furnish → Journey workflow.
 
 use bevy::prelude::*;
-use bevy_egui::{EguiContexts, egui};
+use bevy_egui::egui;
 use domain::{COORDINATE_SYSTEM, OpeningKind, SurfaceKind, WallSide};
 use editor::ViewMode;
-use egui::{LayerId, Ui, UiBuilder};
+use egui::Ui;
 use furniture::{FurnitureCategory, is_builtin_definition_id};
 use geometry::sample_sun;
 use glam::Vec3;
 use std::f32::consts::FRAC_PI_2;
 use std::path::PathBuf;
 
-use crate::MainCamera;
 use crate::ai_client::{
     AiUiState, begin_floor_plan_upload, begin_furniture_photo_analyze, import_product_url,
     start_floor_analyze, submit_manual_furniture,
 };
-use crate::camera::OrbitCamera;
 use crate::journey::JourneyState;
 use crate::project_io::{
-    self, PersistState, camera_focus_array, delete_local_project, list_local_projects,
-    load_from_server, load_local, pick_open_path, pick_save_path, save_local, save_to_server,
+    PersistState, delete_local_project, list_local_projects, load_from_server, load_local,
+    pick_open_path, pick_save_path, save_local, save_to_server,
 };
 use crate::surface_materials::TEXTURE_PRESETS;
 use crate::workflow::{WorkflowStage, WorkflowState};
 use crate::workspace::Workspace;
 
-pub fn ui_shell_system(
-    mut contexts: EguiContexts,
-    mut workspace: ResMut<Workspace>,
-    mut persist: ResMut<PersistState>,
-    mut ai: ResMut<AiUiState>,
-    mut workflow: ResMut<WorkflowState>,
-    mut journey: ResMut<JourneyState>,
-    cameras: Query<&OrbitCamera, With<MainCamera>>,
-) -> Result {
-    let ctx = contexts.ctx_mut()?;
-    let focus = camera_focus_array(&cameras);
+/// Viewport hole left after the shell panels, in egui points (previous frame).
+/// Clicks inside the window but outside this rect are UI, not world picks.
+#[derive(Resource, Default)]
+pub struct EguiViewportHole {
+    pub min_x: f32,
+    pub min_y: f32,
+    pub max_x: f32,
+    pub max_y: f32,
+    pub pixels_per_point: f32,
+    pub ready: bool,
+}
 
-    let mut root = Ui::new(
-        ctx.clone(),
-        "shell_root".into(),
-        UiBuilder::new()
-            .layer_id(LayerId::background())
-            .max_rect(ctx.viewport_rect()),
-    );
+impl EguiViewportHole {
+    pub fn contains_cursor(&self, window: &bevy::window::Window, cursor: Vec2) -> bool {
+        if !self.ready || self.pixels_per_point <= f32::EPSILON {
+            return false;
+        }
+        let scale = window.scale_factor() as f32;
+        let p = cursor * (scale / self.pixels_per_point);
+        p.x >= self.min_x && p.x <= self.max_x && p.y >= self.min_y && p.y <= self.max_y
+    }
+}
 
-    egui::Panel::top("menubar").show(&mut root, |ui| {
+pub fn draw_shell(
+    ui: &mut Ui,
+    mut workspace: &mut Workspace,
+    mut persist: &mut PersistState,
+    mut ai: &mut AiUiState,
+    mut workflow: &mut WorkflowState,
+    mut journey: &mut JourneyState,
+    focus: [f32; 3],
+    viewport_hole: &mut EguiViewportHole,
+) {
+    // Clone so panel layout can mutably borrow `ui` while windows use the context.
+    // This `ui` is the pass root from `Context::run_ui`. Panels shrink its free
+    // rect; egui then treats that hole as the 3D viewport and the panels as UI,
+    // so inspector clicks are not also world picks that clear the selection.
+    let ctx = ui.ctx().clone();
+
+    egui::Panel::top("menubar").show(ui, |ui| {
         ui.horizontal(|ui| {
             ui.heading("Space Designer");
             ui.separator();
@@ -137,7 +154,7 @@ pub fn ui_shell_system(
         });
     });
 
-    egui::Panel::top("workflow_tabs").show(&mut root, |ui| {
+    egui::Panel::top("workflow_tabs").show(ui, |ui| {
         ui.horizontal(|ui| {
             let full_width = ui.available_width();
             let buttons_id = ui.id().with("workflow_stage_buttons");
@@ -185,7 +202,8 @@ pub fn ui_shell_system(
                 }
             });
             let measured = stage_buttons.response.rect.width();
-            ui.ctx().data_mut(|data| data.insert_temp(buttons_id, measured));
+            ui.ctx()
+                .data_mut(|data| data.insert_temp(buttons_id, measured));
             if (buttons_width - measured).abs() > 0.5 {
                 ui.ctx().request_repaint();
             }
@@ -195,37 +213,39 @@ pub fn ui_shell_system(
     egui::Panel::left("left_panel")
         .default_size(280.0)
         .resizable(true)
-        .show(&mut root, |ui| {
-            split_column_panel(ui, "left_split", 0.55, |ui, slot| match (workflow.stage, slot) {
-                (WorkflowStage::Project, ColumnSlot::Upper) => {
-                    project_left_upper(ui, &mut workspace, &mut persist, &mut ai, focus);
-                }
-                (WorkflowStage::Project, ColumnSlot::Lower) => {
-                    project_left_lower(ui);
-                }
-                (WorkflowStage::Layout, ColumnSlot::Upper) => {
-                    layout_left_upper(ui, &mut workspace, &mut workflow, &ai);
-                }
-                (WorkflowStage::Layout, ColumnSlot::Lower) => {
-                    layout_left_lower(ui, &mut workspace);
-                }
-                (WorkflowStage::Decorate, ColumnSlot::Upper) => {
-                    decorate_left_upper(ui, &mut workspace);
-                }
-                (WorkflowStage::Decorate, ColumnSlot::Lower) => {
-                    decorate_left_lower(ui, &mut workspace);
-                }
-                (WorkflowStage::Furnish, ColumnSlot::Upper) => {
-                    furnish_left_upper(ui, &mut workspace, &mut workflow, &mut ai);
-                }
-                (WorkflowStage::Furnish, ColumnSlot::Lower) => {
-                    furnish_left_lower(ui, &mut workspace);
-                }
-                (WorkflowStage::Journey, ColumnSlot::Upper) => {
-                    journey_left_upper(ui, &mut journey, &workspace);
-                }
-                (WorkflowStage::Journey, ColumnSlot::Lower) => {
-                    journey_left_lower(ui);
+        .show(ui, |ui| {
+            split_column_panel(ui, "left_split", 0.55, |ui, slot| {
+                match (workflow.stage, slot) {
+                    (WorkflowStage::Project, ColumnSlot::Upper) => {
+                        project_left_upper(ui, &mut workspace, &mut persist, &mut ai, focus);
+                    }
+                    (WorkflowStage::Project, ColumnSlot::Lower) => {
+                        project_left_lower(ui);
+                    }
+                    (WorkflowStage::Layout, ColumnSlot::Upper) => {
+                        layout_left_upper(ui, &mut workspace, &mut workflow, &ai);
+                    }
+                    (WorkflowStage::Layout, ColumnSlot::Lower) => {
+                        layout_left_lower(ui, &mut workspace);
+                    }
+                    (WorkflowStage::Decorate, ColumnSlot::Upper) => {
+                        decorate_left_upper(ui, &mut workspace);
+                    }
+                    (WorkflowStage::Decorate, ColumnSlot::Lower) => {
+                        decorate_left_lower(ui, &mut workspace);
+                    }
+                    (WorkflowStage::Furnish, ColumnSlot::Upper) => {
+                        furnish_left_upper(ui, &mut workspace, &mut workflow, &mut ai);
+                    }
+                    (WorkflowStage::Furnish, ColumnSlot::Lower) => {
+                        furnish_left_lower(ui, &mut workspace);
+                    }
+                    (WorkflowStage::Journey, ColumnSlot::Upper) => {
+                        journey_left_upper(ui, &mut journey, &workspace);
+                    }
+                    (WorkflowStage::Journey, ColumnSlot::Lower) => {
+                        journey_left_lower(ui);
+                    }
                 }
             });
         });
@@ -233,37 +253,39 @@ pub fn ui_shell_system(
     egui::Panel::right("right_panel")
         .default_size(280.0)
         .resizable(true)
-        .show(&mut root, |ui| {
-            split_column_panel(ui, "right_split", 0.55, |ui, slot| match (workflow.stage, slot) {
-                (WorkflowStage::Project, ColumnSlot::Upper) => {
-                    project_right_upper(ui, &mut workspace, &mut persist);
-                }
-                (WorkflowStage::Project, ColumnSlot::Lower) => {
-                    project_right_lower(ui, &mut workspace, &mut workflow);
-                }
-                (WorkflowStage::Layout, ColumnSlot::Upper) => {
-                    layout_right_upper(ui, &mut workspace);
-                }
-                (WorkflowStage::Layout, ColumnSlot::Lower) => {
-                    layout_right_lower(ui, &mut workspace, &mut workflow);
-                }
-                (WorkflowStage::Decorate, ColumnSlot::Upper) => {
-                    decorate_right_upper(ui, &workspace);
-                }
-                (WorkflowStage::Decorate, ColumnSlot::Lower) => {
-                    decorate_right_lower(ui, &mut workspace, &mut workflow);
-                }
-                (WorkflowStage::Furnish, ColumnSlot::Upper) => {
-                    furnish_right_upper(ui, &mut workspace);
-                }
-                (WorkflowStage::Furnish, ColumnSlot::Lower) => {
-                    furnish_right_lower(ui, &mut workspace, &mut workflow);
-                }
-                (WorkflowStage::Journey, ColumnSlot::Upper) => {
-                    journey_right_upper(ui, &journey, &workspace);
-                }
-                (WorkflowStage::Journey, ColumnSlot::Lower) => {
-                    journey_right_lower(ui);
+        .show(ui, |ui| {
+            split_column_panel(ui, "right_split", 0.55, |ui, slot| {
+                match (workflow.stage, slot) {
+                    (WorkflowStage::Project, ColumnSlot::Upper) => {
+                        project_right_upper(ui, &mut workspace, &mut persist);
+                    }
+                    (WorkflowStage::Project, ColumnSlot::Lower) => {
+                        project_right_lower(ui, &mut workspace, &mut workflow);
+                    }
+                    (WorkflowStage::Layout, ColumnSlot::Upper) => {
+                        layout_right_upper(ui, &mut workspace);
+                    }
+                    (WorkflowStage::Layout, ColumnSlot::Lower) => {
+                        layout_right_lower(ui, &mut workspace, &mut workflow);
+                    }
+                    (WorkflowStage::Decorate, ColumnSlot::Upper) => {
+                        decorate_right_upper(ui, &workspace);
+                    }
+                    (WorkflowStage::Decorate, ColumnSlot::Lower) => {
+                        decorate_right_lower(ui, &mut workspace, &mut workflow);
+                    }
+                    (WorkflowStage::Furnish, ColumnSlot::Upper) => {
+                        furnish_right_upper(ui, &mut workspace);
+                    }
+                    (WorkflowStage::Furnish, ColumnSlot::Lower) => {
+                        furnish_right_lower(ui, &mut workspace, &mut workflow);
+                    }
+                    (WorkflowStage::Journey, ColumnSlot::Upper) => {
+                        journey_right_upper(ui, &journey, &workspace);
+                    }
+                    (WorkflowStage::Journey, ColumnSlot::Lower) => {
+                        journey_right_lower(ui);
+                    }
                 }
             });
         });
@@ -278,7 +300,7 @@ pub fn ui_shell_system(
             .default_width(380.0)
             .default_height(480.0)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-            .show(ctx, |ui| {
+            .show(&ctx, |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     furnish_ai_panel(ui, &mut workspace, &mut persist, &mut ai);
                 });
@@ -305,7 +327,7 @@ pub fn ui_shell_system(
             .default_height((screen_h * 0.55).clamp(280.0, 420.0))
             .max_height(screen_h * 0.75)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-            .show(ctx, |ui| {
+            .show(&ctx, |ui| {
                 furnish_library_dialog(ui, &mut workspace, &mut workflow);
                 ui.separator();
                 if ui.button("Close").clicked() {
@@ -331,7 +353,7 @@ pub fn ui_shell_system(
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-            .show(ctx, |ui| {
+            .show(&ctx, |ui| {
                 ui.label("This cannot be undone.");
                 ui.label(egui::RichText::new(file_name).strong());
                 ui.separator();
@@ -340,7 +362,10 @@ pub fn ui_shell_system(
                         cancel = true;
                     }
                     if ui
-                        .button(egui::RichText::new("Delete").color(egui::Color32::from_rgb(220, 90, 90)))
+                        .button(
+                            egui::RichText::new("Delete")
+                                .color(egui::Color32::from_rgb(220, 90, 90)),
+                        )
                         .clicked()
                     {
                         confirm = true;
@@ -355,7 +380,7 @@ pub fn ui_shell_system(
         }
     }
 
-    egui::Panel::bottom("statusbar").show(&mut root, |ui| {
+    egui::Panel::bottom("statusbar").show(ui, |ui| {
         ui.horizontal(|ui| {
             match workflow.stage {
                 WorkflowStage::Project => {
@@ -420,7 +445,13 @@ pub fn ui_shell_system(
         });
     });
 
-    Ok(())
+    let hole = ui.available_rect_before_wrap();
+    viewport_hole.min_x = hole.min.x;
+    viewport_hole.min_y = hole.min.y;
+    viewport_hole.max_x = hole.max.x;
+    viewport_hole.max_y = hole.max.y;
+    viewport_hole.pixels_per_point = ctx.pixels_per_point();
+    viewport_hole.ready = hole.width() > 1.0 && hole.height() > 1.0;
 }
 
 #[derive(Clone, Copy)]
@@ -689,7 +720,11 @@ fn orientation_lighting_panel(ui: &mut Ui, workspace: &mut Workspace) {
     ui.add_space(6.0);
     let mut hour = workspace.time_of_day;
     let changed = ui
-        .add(egui::Slider::new(&mut hour, 0.0..=23.99).text("Time of day").suffix(" h"))
+        .add(
+            egui::Slider::new(&mut hour, 0.0..=23.99)
+                .text("Time of day")
+                .suffix(" h"),
+        )
         .changed();
     if changed {
         workspace.time_of_day = hour;
@@ -698,10 +733,7 @@ fn orientation_lighting_panel(ui: &mut Ui, workspace: &mut Workspace) {
     let h = hour.floor() as u32;
     let m = ((hour.fract() * 60.0).round() as u32).min(59);
     let sample = sample_sun(hour, WallSide::north_yaw_radians(workspace.north_face));
-    ui.weak(format!(
-        "{h:02}:{m:02} · Sun: {}",
-        sample.period.label()
-    ));
+    ui.weak(format!("{h:02}:{m:02} · Sun: {}", sample.period.label()));
 }
 
 fn draw_compass_widget(ui: &mut Ui, north_face: WallSide) {
@@ -877,22 +909,25 @@ fn layout_left_upper(
     } else {
         let selected = workspace.editor.selected_room;
         let mut pick: Option<domain::RoomId> = None;
+        let mut focus: Option<domain::RoomId> = None;
         for room in &workspace.rooms {
             let is_sel = selected == Some(room.id);
-            if ui
-                .selectable_label(
-                    is_sel,
-                    format!(
-                        "{}  ({:.1}×{:.1}×{:.1} m)",
-                        room.name, room.width, room.depth, room.height
-                    ),
-                )
-                .clicked()
-            {
+            let response = ui.selectable_label(
+                is_sel,
+                format!(
+                    "{}  ({:.1}×{:.1}×{:.1} m)",
+                    room.name, room.width, room.depth, room.height
+                ),
+            );
+            if response.double_clicked() {
+                focus = Some(room.id);
+            } else if response.clicked() {
                 pick = Some(room.id);
             }
         }
-        if let Some(id) = pick {
+        if let Some(id) = focus {
+            workspace.select_room_for_focus(id);
+        } else if let Some(id) = pick {
             workspace.select_room(id);
         }
     }
@@ -936,9 +971,7 @@ fn layout_right_upper(ui: &mut Ui, workspace: &mut Workspace) {
 fn show_hide_common(ui: &mut Ui, workspace: &mut Workspace, workflow: &mut WorkflowState) {
     if ui
         .checkbox(&mut workflow.blueprint, "Blueprint")
-        .on_hover_text(
-            "Classic architectural blueprint: Prussian blue, linework, dimensions",
-        )
+        .on_hover_text("Classic architectural blueprint: Prussian blue, linework, dimensions")
         .changed()
     {
         workspace.mark_visual_style_dirty();
@@ -967,13 +1000,19 @@ fn decorate_left_upper(ui: &mut Ui, workspace: &mut Workspace) {
 
     let selected_room = workspace.editor.selected_room;
     let mut pick_room: Option<domain::RoomId> = None;
+    let mut focus_room: Option<domain::RoomId> = None;
     for room in &workspace.rooms {
         let is_sel = selected_room == Some(room.id);
-        if ui.selectable_label(is_sel, &room.name).clicked() {
+        let response = ui.selectable_label(is_sel, &room.name);
+        if response.double_clicked() {
+            focus_room = Some(room.id);
+        } else if response.clicked() {
             pick_room = Some(room.id);
         }
     }
-    if let Some(id) = pick_room {
+    if let Some(id) = focus_room {
+        workspace.select_room_for_focus(id);
+    } else if let Some(id) = pick_room {
         workspace.select_room(id);
         if workspace.editor.selected_surface.is_none() {
             workspace.select_surface(id, SurfaceKind::Floor);
@@ -990,17 +1029,37 @@ fn decorate_left_upper(ui: &mut Ui, workspace: &mut Workspace) {
     let selected_surface = workspace.editor.selected_surface;
     let north_face = workspace.north_face;
     let mut pick_surface: Option<SurfaceKind> = None;
+    let mut focus_surface: Option<SurfaceKind> = None;
     for kind in SurfaceKind::ALL {
         let is_sel = selected_surface == Some(kind);
-        if ui
-            .selectable_label(is_sel, kind.label_oriented(north_face))
-            .clicked()
-        {
+        let response = ui.selectable_label(is_sel, kind.label_oriented(north_face));
+        if response.double_clicked() {
+            focus_surface = Some(kind);
+        } else if response.clicked() {
             pick_surface = Some(kind);
         }
     }
-    if let Some(kind) = pick_surface {
+    if let Some(kind) = focus_surface {
         workspace.select_surface(room_id, kind);
+        workspace.focus_selected_surface();
+    } else if let Some(kind) = pick_surface {
+        workspace.select_surface(room_id, kind);
+    }
+
+    if matches!(
+        workspace.editor.selected_surface,
+        Some(SurfaceKind::Wall(_))
+    ) {
+        ui.add_space(4.0);
+        if ui
+            .button("Apply to all walls")
+            .on_hover_text(
+                "Copy this wall's color and texture to every wall in the selected room",
+            )
+            .clicked()
+        {
+            workspace.apply_selected_wall_finish_to_all_walls();
+        }
     }
 }
 
@@ -1045,11 +1104,7 @@ fn decorate_right_upper(ui: &mut Ui, workspace: &Workspace) {
     ui.weak("Select a surface to see its context.");
 }
 
-fn decorate_right_lower(
-    ui: &mut Ui,
-    workspace: &mut Workspace,
-    workflow: &mut WorkflowState,
-) {
+fn decorate_right_lower(ui: &mut Ui, workspace: &mut Workspace, workflow: &mut WorkflowState) {
     ui.heading("Show / Hide");
     show_hide_common(ui, workspace, workflow);
     ui.checkbox(&mut workflow.show_ceilings, "Show ceilings")
@@ -1140,9 +1195,7 @@ fn surface_finish_editor(ui: &mut Ui, workspace: &mut Workspace) {
                 workspace.set_surface_finish(room_id, kind, next);
             }
         }
-        if finish.texture_asset_id.is_some()
-            && ui.small_button("Clear texture").clicked()
-        {
+        if finish.texture_asset_id.is_some() && ui.small_button("Clear texture").clicked() {
             let mut next = finish.clone();
             next.texture_asset_id = None;
             workspace.set_surface_finish(room_id, kind, next);
@@ -1247,7 +1300,9 @@ fn begin_browser_texture_pick() {
 
 fn journey_left_upper(ui: &mut Ui, journey: &mut JourneyState, workspace: &Workspace) {
     ui.heading("Journey");
-    ui.weak("Walk the project as a person. Walls and furniture block movement; doors are passable.");
+    ui.weak(
+        "Walk the project as a person. Walls and furniture block movement; doors are passable.",
+    );
     ui.separator();
 
     ui.label("Person height");
@@ -1337,13 +1392,19 @@ fn furnish_left_upper(
         ui.weak("Select a room to place furniture.");
         let selected = workspace.editor.selected_room;
         let mut pick: Option<domain::RoomId> = None;
+        let mut focus: Option<domain::RoomId> = None;
         for room in &workspace.rooms {
             let is_sel = selected == Some(room.id);
-            if ui.selectable_label(is_sel, &room.name).clicked() {
+            let response = ui.selectable_label(is_sel, &room.name);
+            if response.double_clicked() {
+                focus = Some(room.id);
+            } else if response.clicked() {
                 pick = Some(room.id);
             }
         }
-        if let Some(id) = pick {
+        if let Some(id) = focus {
+            workspace.select_room_for_focus(id);
+        } else if let Some(id) = pick {
             workspace.select_room(id);
         }
     } else if let Some(room) = workspace.selected_room() {
@@ -1367,44 +1428,100 @@ fn furnish_left_upper(
         }
     });
 
-    if let Some(room_id) = workspace.editor.selected_room {
-        ui.separator();
-        ui.heading("In this room");
-        let items: Vec<(domain::EntityId, String)> = workspace
-            .furniture_in_room(room_id)
-            .map(|f| {
-                let name = workspace
-                    .catalog_def(&f.def_id)
-                    .map(|d| d.name.clone())
-                    .unwrap_or_else(|| f.def_id.clone());
-                (f.id, name)
-            })
-            .collect();
-        if items.is_empty() {
-            ui.weak("No furniture placed.");
+    ui.separator();
+    ui.heading("In this room");
+    let mut groups: Vec<(usize, String, Vec<(domain::EntityId, String)>)> = Vec::new();
+    for f in &workspace.furniture {
+        let name = workspace
+            .catalog_def(&f.def_id)
+            .map(|d| d.name.clone())
+            .unwrap_or_else(|| f.def_id.clone());
+        let (order, room_name) =
+            furniture_room_group(workspace, f.room_id, f.position.x, f.position.z);
+        if let Some(group) = groups.iter_mut().find(|(o, _, _)| *o == order) {
+            group.2.push((f.id, name));
         } else {
-            let selected_f = workspace.editor.selected_furniture;
-            let mut pick_f: Option<domain::EntityId> = None;
-            for (id, name) in &items {
-                let multi = workspace.editor.selection.contains(id)
-                    && workspace.editor.selection.len() > 1;
+            groups.push((order, room_name, vec![(f.id, name)]));
+        }
+    }
+    groups.sort_by_key(|(order, _, _)| *order);
+
+    if groups.is_empty() {
+        ui.weak("No furniture placed.");
+    } else {
+        let selected_f = workspace.editor.selected_furniture;
+        let mut pick_f: Option<domain::EntityId> = None;
+        let mut focus_f: Option<domain::EntityId> = None;
+        let show_room_headers = groups.len() > 1;
+        for (_, room_name, items) in &groups {
+            if show_room_headers {
+                ui.strong(room_name);
+            }
+            for (id, name) in items {
+                let multi =
+                    workspace.editor.selection.contains(id) && workspace.editor.selection.len() > 1;
                 let label = if multi {
                     format!("• {name}")
                 } else {
                     name.clone()
                 };
-                if ui
-                    .selectable_label(selected_f == Some(*id) || multi, label)
-                    .clicked()
-                {
+                let response = ui.selectable_label(selected_f == Some(*id) || multi, label);
+                if response.double_clicked() {
+                    focus_f = Some(*id);
+                } else if response.clicked() {
                     pick_f = Some(*id);
                 }
             }
-            if let Some(id) = pick_f {
-                workspace.select_furniture(id);
-            }
+        }
+        if let Some(id) = focus_f {
+            workspace.select_furniture(id);
+            workspace.focus_furniture(id);
+        } else if let Some(id) = pick_f {
+            workspace.select_furniture(id);
         }
     }
+}
+
+/// Room list order for a placed object: footprint that contains it, then its assigned room.
+fn furniture_room_group(
+    workspace: &Workspace,
+    room_id: domain::RoomId,
+    x: f32,
+    z: f32,
+) -> (usize, String) {
+    let contains = |room: &domain::Room| {
+        let hw = room.width * 0.5;
+        let hd = room.depth * 0.5;
+        x >= room.origin_x - hw
+            && x <= room.origin_x + hw
+            && z >= room.origin_z - hd
+            && z <= room.origin_z + hd
+    };
+    if let Some((idx, room)) = workspace
+        .rooms
+        .iter()
+        .enumerate()
+        .find(|(_, room)| room.id == room_id && contains(room))
+    {
+        return (idx, room.name.clone());
+    }
+    if let Some((idx, room)) = workspace
+        .rooms
+        .iter()
+        .enumerate()
+        .find(|(_, room)| contains(room))
+    {
+        return (idx, room.name.clone());
+    }
+    if let Some((idx, room)) = workspace
+        .rooms
+        .iter()
+        .enumerate()
+        .find(|(_, room)| room.id == room_id)
+    {
+        return (idx, room.name.clone());
+    }
+    (usize::MAX, "Outside".into())
 }
 
 fn furnish_library_dialog(ui: &mut Ui, workspace: &mut Workspace, workflow: &mut WorkflowState) {
@@ -1469,11 +1586,7 @@ fn furnish_library_dialog(ui: &mut Ui, workspace: &mut Workspace, workflow: &mut
             }
             let name = def.name.to_ascii_lowercase();
             let id = def.id.to_ascii_lowercase();
-            let brand = def
-                .brand
-                .as_deref()
-                .unwrap_or("")
-                .to_ascii_lowercase();
+            let brand = def.brand.as_deref().unwrap_or("").to_ascii_lowercase();
             let desc = def
                 .description
                 .as_deref()
@@ -1564,7 +1677,9 @@ fn furnish_left_lower(ui: &mut Ui, workspace: &mut Workspace) {
         furniture_inspector(ui, workspace);
     } else {
         ui.weak("Select furniture in the viewport or list.");
-        ui.weak("Tip: LMB pick · Shift+LMB multi · Q/E rotate · Arrows move.");
+        ui.weak("LMB pick · Shift+LMB multi");
+        ui.weak("Arrows move · Q/E rotate 90°");
+        ui.weak("Ctrl+scroll rotate · Ctrl+D duplicate");
     }
 
     if !workspace.collision_warnings.is_empty() {
@@ -1590,11 +1705,8 @@ fn furnish_right_upper(ui: &mut Ui, workspace: &mut Workspace) {
 fn furnish_right_lower(ui: &mut Ui, workspace: &mut Workspace, workflow: &mut WorkflowState) {
     ui.heading("Show / Hide");
     show_hide_common(ui, workspace, workflow);
-    ui.checkbox(
-        &mut workspace.editor.snap.show_guides,
-        "Measurement guides",
-    )
-    .on_hover_text("Show distance guides while placing or moving furniture");
+    ui.checkbox(&mut workspace.editor.snap.show_guides, "Measurement guides")
+        .on_hover_text("Show distance guides while placing or moving furniture");
 }
 
 fn furnish_ai_panel(
@@ -1884,6 +1996,7 @@ fn furniture_inspector(ui: &mut Ui, workspace: &mut Workspace) {
             workspace.rotate_selected_by(FRAC_PI_2);
         }
     });
+    ui.weak("Q / E · Ctrl+scroll (Shift = finer)");
 
     ui.separator();
     ui.label("Dimensions (meters) — regenerates mesh");
@@ -1903,11 +2016,20 @@ fn furniture_inspector(ui: &mut Ui, workspace: &mut Workspace) {
 
     ui.separator();
     ui.horizontal(|ui| {
-        if ui.button("Duplicate").clicked() {
+        if ui
+            .button("Duplicate")
+            .on_hover_text("Ctrl+D")
+            .clicked()
+        {
             let _ = workspace.duplicate_selected_furniture();
         }
-        if ui.button("Delete").clicked() {
+        if ui
+            .button("Delete")
+            .on_hover_text("Delete / Backspace")
+            .clicked()
+        {
             workspace.delete_selected_furniture();
         }
     });
+    ui.weak("Ctrl+D duplicate · Delete remove · Arrows nudge");
 }

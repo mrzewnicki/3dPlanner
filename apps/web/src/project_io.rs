@@ -24,15 +24,9 @@ pub const AUTOSAVE_INTERVAL_SECS: u64 = 30;
 
 #[cfg(target_arch = "wasm32")]
 enum BrowserServerEvent {
-    SaveOk {
-        status: String,
-        local_path: PathBuf,
-    },
+    SaveOk { status: String, local_path: PathBuf },
     SaveErr(String),
-    LoadOk {
-        id: String,
-        text: String,
-    },
+    LoadOk { id: String, text: String },
     LoadErr(String),
 }
 
@@ -97,7 +91,11 @@ async fn fetch_text(
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn save_project_to_server(server_url: String, project_id: String, body: String) -> Result<String, String> {
+async fn save_project_to_server(
+    server_url: String,
+    project_id: String,
+    body: String,
+) -> Result<String, String> {
     let put_url = format!("{server_url}/api/projects/{project_id}");
     let (status, text) = fetch_text(
         "PUT",
@@ -290,7 +288,10 @@ pub fn list_local_projects() -> Vec<LocalProjectEntry> {
         out.sort_by(|a, b| match (a.is_autosave, b.is_autosave) {
             (true, false) => std::cmp::Ordering::Less,
             (false, true) => std::cmp::Ordering::Greater,
-            _ => a.title.to_ascii_lowercase().cmp(&b.title.to_ascii_lowercase()),
+            _ => a
+                .title
+                .to_ascii_lowercase()
+                .cmp(&b.title.to_ascii_lowercase()),
         });
         out
     }
@@ -310,7 +311,10 @@ pub fn list_local_projects() -> Vec<LocalProjectEntry> {
         out.sort_by(|a, b| match (a.is_autosave, b.is_autosave) {
             (true, false) => std::cmp::Ordering::Less,
             (false, true) => std::cmp::Ordering::Greater,
-            _ => a.title.to_ascii_lowercase().cmp(&b.title.to_ascii_lowercase()),
+            _ => a
+                .title
+                .to_ascii_lowercase()
+                .cmp(&b.title.to_ascii_lowercase()),
         });
         out
     }
@@ -405,7 +409,10 @@ pub fn load_local(workspace: &mut Workspace, persist: &mut PersistState, path: O
 }
 
 /// Crash-recovery: restore `projects/autosave.json` when present.
-pub fn load_autosave_on_startup(mut workspace: ResMut<Workspace>, mut persist: ResMut<PersistState>) {
+pub fn load_autosave_on_startup(
+    mut workspace: ResMut<Workspace>,
+    mut persist: ResMut<PersistState>,
+) {
     let path = autosave_path();
     if !path.is_file() {
         return;
@@ -582,10 +589,9 @@ pub fn save_to_server(
     let server_url = persist.server_url.trim_end_matches('/').to_string();
     spawn_local(async move {
         match save_project_to_server(server_url, project_id, body).await {
-            Ok(status) => push_browser_server_event(BrowserServerEvent::SaveOk {
-                status,
-                local_path,
-            }),
+            Ok(status) => {
+                push_browser_server_event(BrowserServerEvent::SaveOk { status, local_path })
+            }
             Err(err) => push_browser_server_event(BrowserServerEvent::SaveErr(err)),
         }
     });
@@ -623,7 +629,10 @@ pub fn load_from_server(workspace: &mut Workspace, persist: &mut PersistState, i
 #[cfg(target_arch = "wasm32")]
 pub fn load_from_server(_workspace: &mut Workspace, persist: &mut PersistState, id: &str) {
     let id = id.trim().to_string();
-    let url = format!("{}/api/projects/{id}", persist.server_url.trim_end_matches('/'));
+    let url = format!(
+        "{}/api/projects/{id}",
+        persist.server_url.trim_end_matches('/')
+    );
     persist.last_error = None;
     persist.status = format!("Loading from server ({id})…");
     spawn_local(async move {

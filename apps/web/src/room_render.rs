@@ -275,7 +275,9 @@ fn material_for_finish(
         return fallback.clone();
     };
     let finish = room.surface_finish(kind);
-    let highlighted = workspace.editor.selected_room == Some(room_id)
+    // Walls use a bright outline gizmo instead of a fill tint (see `draw_selection_gizmos`).
+    let highlighted = !matches!(kind, SurfaceKind::Wall(_))
+        && workspace.editor.selected_room == Some(room_id)
         && workspace.editor.selected_surface == Some(kind);
     materials.add(finish_to_material(
         finish,
@@ -287,20 +289,33 @@ fn material_for_finish(
     ))
 }
 
+/// Map a plan-solid wall segment to one room surface.
+/// Requires the segment to overlap that room's edge (not just sit on the same infinite line),
+/// so a wall of room A is not attributed to room B next door.
 fn map_plan_wall_to_surface(
     workspace: &Workspace,
     start: glam::Vec2,
     end: glam::Vec2,
 ) -> Option<(RoomId, SurfaceKind)> {
+    const EDGE_EPS: f32 = 0.75;
+    const MIN_OVERLAP: f32 = 0.2;
+
     let mid = (start + end) * 0.5;
     let dx = (end.x - start.x).abs();
     let dz = (end.y - start.y).abs();
-    let side = if dx >= dz {
-        // Horizontal wall along X → faces North/South
-        let mut best: Option<(RoomId, f32, WallSide)> = None;
-        for room in &workspace.rooms {
-            let rz0 = room.origin_z - room.depth * 0.5;
-            let rz1 = room.origin_z + room.depth * 0.5;
+    let horizontal = dx >= dz;
+
+    let mut best: Option<(RoomId, f32, WallSide)> = None;
+    for room in &workspace.rooms {
+        let rx0 = room.origin_x - room.width * 0.5;
+        let rx1 = room.origin_x + room.width * 0.5;
+        let rz0 = room.origin_z - room.depth * 0.5;
+        let rz1 = room.origin_z + room.depth * 0.5;
+
+        let (side, dist, overlap) = if horizontal {
+            let wall_lo = start.x.min(end.x);
+            let wall_hi = start.x.max(end.x);
+            let overlap = wall_hi.min(rx1) - wall_lo.max(rx0);
             let d_south = (mid.y - rz0).abs();
             let d_north = (mid.y - rz1).abs();
             let (side, dist) = if d_south <= d_north {
@@ -308,18 +323,11 @@ fn map_plan_wall_to_surface(
             } else {
                 (WallSide::North, d_north)
             };
-            if dist < 0.6 {
-                if best.map(|(_, d, _)| dist < d).unwrap_or(true) {
-                    best = Some((room.id, dist, side));
-                }
-            }
-        }
-        best.map(|(id, _, side)| (id, wall_side_to_kind(side)))
-    } else {
-        let mut best: Option<(RoomId, f32, WallSide)> = None;
-        for room in &workspace.rooms {
-            let rx0 = room.origin_x - room.width * 0.5;
-            let rx1 = room.origin_x + room.width * 0.5;
+            (side, dist, overlap)
+        } else {
+            let wall_lo = start.y.min(end.y);
+            let wall_hi = start.y.max(end.y);
+            let overlap = wall_hi.min(rz1) - wall_lo.max(rz0);
             let d_west = (mid.x - rx0).abs();
             let d_east = (mid.x - rx1).abs();
             let (side, dist) = if d_west <= d_east {
@@ -327,15 +335,19 @@ fn map_plan_wall_to_surface(
             } else {
                 (WallSide::East, d_east)
             };
-            if dist < 0.6 {
-                if best.map(|(_, d, _)| dist < d).unwrap_or(true) {
-                    best = Some((room.id, dist, side));
-                }
-            }
+            (side, dist, overlap)
+        };
+
+        if dist >= EDGE_EPS || overlap < MIN_OVERLAP {
+            continue;
         }
-        best.map(|(id, _, side)| (id, wall_side_to_kind(side)))
-    };
-    side
+        // Prefer closer edge; break ties toward longer shared length.
+        let score = dist - overlap * 0.01;
+        if best.map(|(_, s, _)| score < s).unwrap_or(true) {
+            best = Some((room.id, score, side));
+        }
+    }
+    best.map(|(id, _, side)| (id, wall_side_to_kind(side)))
 }
 
 pub fn sync_room_geometry(
@@ -518,11 +530,8 @@ pub fn sync_room_geometry(
                     };
 
                     let handle = meshes.add(mesh_data_to_bevy(wall_mesh));
-                    let surface = map_plan_wall_to_surface(
-                        &workspace,
-                        wall_spec.start,
-                        wall_spec.end,
-                    );
+                    let surface =
+                        map_plan_wall_to_surface(&workspace, wall_spec.start, wall_spec.end);
                     let wall_mat = if let Some((room_id, kind)) = surface {
                         material_for_finish(
                             &workspace,
@@ -541,8 +550,11 @@ pub fn sync_room_geometry(
                     // Prepare architectural dark top-of-wall cap + 3D door frames/leaves and window panes
                     let wall_vec = wall_spec.end - wall_spec.start;
                     let wall_len = wall_vec.length();
-                    let mut opening_parts: Vec<(Handle<Mesh>, Handle<StandardMaterial>, Transform)> =
-                        Vec::new();
+                    let mut opening_parts: Vec<(
+                        Handle<Mesh>,
+                        Handle<StandardMaterial>,
+                        Transform,
+                    )> = Vec::new();
                     let mut door_leaves: Vec<(Handle<Mesh>, Handle<StandardMaterial>, DoorLeaf)> =
                         Vec::new();
                     let mut cap_entry: Option<(Handle<Mesh>, Handle<StandardMaterial>, Transform)> =
@@ -719,11 +731,7 @@ pub fn sync_room_geometry(
                     RoomFloorPart,
                     Mesh3d(base_mesh),
                     MeshMaterial3d(materials_res.default_floor.clone()),
-                    Transform::from_xyz(
-                        (min_x + max_x) * 0.5,
-                        -0.012,
-                        (min_z + max_z) * 0.5,
-                    ),
+                    Transform::from_xyz((min_x + max_x) * 0.5, -0.012, (min_z + max_z) * 0.5),
                 ));
             });
         }

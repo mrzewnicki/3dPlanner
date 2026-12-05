@@ -6,7 +6,10 @@ use editor::ViewMode;
 use std::f32::consts::{FRAC_PI_2, PI};
 
 use crate::MainCamera;
-use crate::workspace::Workspace;
+use crate::ui::EguiViewportHole;
+use crate::workflow::{WorkflowStage, WorkflowState};
+use crate::workspace::{CameraFocusTarget, Workspace};
+use domain::{SurfaceKind, WallSide};
 
 #[derive(Component, Debug, Clone, Copy)]
 pub struct OrbitCamera {
@@ -60,6 +63,109 @@ impl OrbitCamera {
         self.cached_3d_distance = self.distance;
     }
 
+    /// Frame a single room (slightly tighter than full-layout fit).
+    pub fn focus_room(&mut self, room: &domain::Room, view_2d: bool) {
+        let hw = room.width * 0.5;
+        let hd = room.depth * 0.5;
+        self.fit_to_bounds(
+            room.origin_x - hw,
+            room.origin_x + hw,
+            room.origin_z - hd,
+            room.origin_z + hd,
+        );
+        self.distance = (self.distance * 0.85).clamp(self.min_distance, self.max_distance);
+        self.cached_3d_distance = self.distance;
+        if view_2d {
+            self.pitch = FRAC_PI_2 - 0.05;
+            self.yaw = 0.0;
+            self.focus.y = 0.0;
+        } else {
+            self.focus.y = room.height * 0.35;
+            self.pitch = self.pitch.clamp(0.35, 0.85);
+        }
+    }
+
+    /// Frame a room surface — walls face the interior; floors/ceilings look down/up.
+    pub fn focus_surface(&mut self, room: &domain::Room, kind: SurfaceKind, view_2d: bool) {
+        let rx0 = room.origin_x - room.width * 0.5;
+        let rx1 = room.origin_x + room.width * 0.5;
+        let rz0 = room.origin_z - room.depth * 0.5;
+        let rz1 = room.origin_z + room.depth * 0.5;
+
+        if view_2d {
+            self.focus_room(room, true);
+            return;
+        }
+
+        match kind {
+            SurfaceKind::Floor => {
+                self.focus = Vec3::new(room.origin_x, 0.05, room.origin_z);
+                let span = room.width.max(room.depth).max(3.0);
+                self.distance = (span * 1.35).clamp(self.min_distance, self.max_distance);
+                self.pitch = 0.72;
+            }
+            SurfaceKind::Ceiling => {
+                self.focus = Vec3::new(room.origin_x, room.height - 0.05, room.origin_z);
+                let span = room.width.max(room.depth).max(3.0);
+                self.distance = (span * 1.25).clamp(self.min_distance, self.max_distance);
+                self.pitch = 0.22;
+            }
+            SurfaceKind::Wall(side) => {
+                let (focus, yaw, wall_len) = match side {
+                    WallSide::South => (
+                        Vec3::new(room.origin_x, room.height * 0.5, rz0),
+                        0.0,
+                        room.width,
+                    ),
+                    WallSide::North => (
+                        Vec3::new(room.origin_x, room.height * 0.5, rz1),
+                        PI,
+                        room.width,
+                    ),
+                    WallSide::West => (
+                        Vec3::new(rx0, room.height * 0.5, room.origin_z),
+                        FRAC_PI_2,
+                        room.depth,
+                    ),
+                    WallSide::East => (
+                        Vec3::new(rx1, room.height * 0.5, room.origin_z),
+                        -FRAC_PI_2,
+                        room.depth,
+                    ),
+                };
+                self.focus = focus;
+                self.yaw = yaw;
+                self.pitch = 0.18;
+                let span = wall_len.max(room.height).max(2.5);
+                self.distance = (span * 1.15).clamp(self.min_distance, self.max_distance);
+            }
+        }
+        self.cached_3d_distance = self.distance;
+        self.cached_3d_yaw = self.yaw;
+        self.cached_3d_pitch = self.pitch;
+    }
+
+    /// Frame a furniture piece at a comfortable inspection distance.
+    pub fn focus_furniture(&mut self, f: &furniture::FurnitureInstance, view_2d: bool) {
+        let span = f
+            .dimensions
+            .x
+            .max(f.dimensions.y)
+            .max(f.dimensions.z)
+            .max(0.8);
+        if view_2d {
+            self.focus = Vec3::new(f.position.x, 0.0, f.position.z);
+            self.distance = (span * 4.5).clamp(self.min_distance, self.max_distance);
+            self.pitch = FRAC_PI_2 - 0.05;
+            self.yaw = 0.0;
+        } else {
+            self.focus = Vec3::new(f.position.x, f.dimensions.y * 0.45, f.position.z);
+            self.distance = (span * 3.2).clamp(self.min_distance, self.max_distance);
+            self.pitch = self.pitch.clamp(0.28, 0.7);
+        }
+        self.cached_3d_distance = self.distance;
+    }
+
     pub fn set_top_down(&mut self) {
         self.cached_3d_yaw = self.yaw;
         self.cached_3d_pitch = self.pitch;
@@ -92,6 +198,8 @@ pub fn fit_camera_to_layout(
         return;
     }
     workspace.pending_camera_fit = false;
+    // Full-layout fit wins over a stale list-focus request.
+    workspace.pending_camera_focus = None;
     if workspace.rooms.is_empty() {
         return;
     }
@@ -115,6 +223,41 @@ pub fn fit_camera_to_layout(
         // Keep top-down lock without clobbering the 3D cache.
         orbit.pitch = FRAC_PI_2 - 0.05;
         orbit.yaw = 0.0;
+    }
+    orbit.apply_to_transform(&mut transform);
+}
+
+/// Frame a room / surface / furniture piece after a UI list double-click.
+pub fn apply_pending_camera_focus(
+    mut workspace: ResMut<Workspace>,
+    mut query: Query<(&mut OrbitCamera, &mut Transform), With<MainCamera>>,
+) {
+    let Some(target) = workspace.pending_camera_focus.take() else {
+        return;
+    };
+    let Ok((mut orbit, mut transform)) = query.single_mut() else {
+        return;
+    };
+    let view_2d = workspace.editor.view_mode == ViewMode::TopDown2D;
+    match target {
+        CameraFocusTarget::Room(id) => {
+            let Some(room) = workspace.rooms.iter().find(|r| r.id == id).cloned() else {
+                return;
+            };
+            orbit.focus_room(&room, view_2d);
+        }
+        CameraFocusTarget::Surface { room_id, kind } => {
+            let Some(room) = workspace.rooms.iter().find(|r| r.id == room_id).cloned() else {
+                return;
+            };
+            orbit.focus_surface(&room, kind, view_2d);
+        }
+        CameraFocusTarget::Furniture(id) => {
+            let Some(f) = workspace.furniture.iter().find(|f| f.id == id).cloned() else {
+                return;
+            };
+            orbit.focus_furniture(&f, view_2d);
+        }
     }
     orbit.apply_to_transform(&mut transform);
 }
@@ -154,11 +297,25 @@ pub fn orbit_camera(
     motion: Res<AccumulatedMouseMotion>,
     scroll: Res<AccumulatedMouseScroll>,
     workspace: Res<Workspace>,
+    workflow: Res<WorkflowState>,
+    viewport_hole: Res<EguiViewportHole>,
+    windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
     mut query: Query<(&mut OrbitCamera, &mut Transform), With<MainCamera>>,
 ) {
     let Ok((mut orbit, mut transform)) = query.single_mut() else {
         return;
     };
+
+    let pointer_over_chrome = viewport_hole.ready
+        && windows
+            .single()
+            .ok()
+            .and_then(|window| {
+                window
+                    .cursor_position()
+                    .map(|cursor| (window, cursor))
+            })
+            .is_some_and(|(window, cursor)| !viewport_hole.contains_cursor(window, cursor));
 
     let view_2d = workspace.editor.view_mode == ViewMode::TopDown2D;
 
@@ -189,7 +346,7 @@ pub fn orbit_camera(
 
     let delta = motion.delta;
 
-    if (do_pan || do_pan_2d_rmb) && delta.length_squared() > 0.0 {
+    if !pointer_over_chrome && (do_pan || do_pan_2d_rmb) && delta.length_squared() > 0.0 {
         let right = transform.rotation * Vec3::X;
         let mut forward = transform.rotation * Vec3::NEG_Z;
         forward.y = 0.0;
@@ -201,7 +358,7 @@ pub fn orbit_camera(
         let pan_speed = 0.0035 * orbit.distance;
         orbit.focus += (-right * delta.x + forward * delta.y) * pan_speed;
         orbit.focus.y = 0.0;
-    } else if do_orbit && delta.length_squared() > 0.0 {
+    } else if !pointer_over_chrome && do_orbit && delta.length_squared() > 0.0 {
         orbit.yaw -= delta.x * 0.005;
         orbit.pitch += delta.y * 0.005;
         orbit.pitch = orbit.pitch.clamp(0.08, FRAC_PI_2 - 0.05);
@@ -213,7 +370,11 @@ pub fn orbit_camera(
     }
 
     let scroll_y = scroll.delta.y;
-    if scroll_y.abs() > f32::EPSILON {
+    let ctrl = keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
+    let scroll_rotates_furniture = workflow.stage == WorkflowStage::Furnish
+        && ctrl
+        && workspace.editor.selected_furniture.is_some();
+    if !pointer_over_chrome && scroll_y.abs() > f32::EPSILON && !scroll_rotates_furniture {
         orbit.distance = (orbit.distance * (1.0 - scroll_y * 0.08))
             .clamp(orbit.min_distance, orbit.max_distance);
     }

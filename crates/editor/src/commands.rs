@@ -62,6 +62,12 @@ pub enum EditCommand {
         from: SurfaceFinish,
         to: SurfaceFinish,
     },
+    /// Apply finishes to several surfaces as one undo step (e.g. one wall → all four).
+    SetSurfaceFinishBatch {
+        room_id: RoomId,
+        /// `(kind, from, to)` per surface.
+        changes: Vec<(SurfaceKind, SurfaceFinish, SurfaceFinish)>,
+    },
 }
 
 impl EditCommand {
@@ -119,6 +125,13 @@ impl EditCommand {
                 kind,
                 from: to,
                 to: from,
+            },
+            Self::SetSurfaceFinishBatch { room_id, changes } => Self::SetSurfaceFinishBatch {
+                room_id,
+                changes: changes
+                    .into_iter()
+                    .map(|(kind, from, to)| (kind, to, from))
+                    .collect(),
             },
         }
     }

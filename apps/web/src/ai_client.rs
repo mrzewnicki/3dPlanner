@@ -310,10 +310,7 @@ fn proposal_geometry_to_solids(proposal: &FloorProposalDto) -> Option<PlanSolidG
             .iter()
             .map(|r| {
                 if r.footprint.len() >= 3 {
-                    r.footprint
-                        .iter()
-                        .map(|p| Vec2::new(p[0], p[1]))
-                        .collect()
+                    r.footprint.iter().map(|p| Vec2::new(p[0], p[1])).collect()
                 } else {
                     vec![
                         Vec2::new(r.origin_x, r.origin_z),
@@ -885,9 +882,9 @@ pub fn start_floor_analyze(persist: &PersistState, ai: &mut AiUiState) {
             Ok((status, text)) => push_browser_ai_event(BrowserAiEvent::Error(format!(
                 "Analyze HTTP {status}: {text}"
             ))),
-            Err(err) => push_browser_ai_event(BrowserAiEvent::Error(format!(
-                "Analyze failed: {err}"
-            ))),
+            Err(err) => {
+                push_browser_ai_event(BrowserAiEvent::Error(format!("Analyze failed: {err}")))
+            }
         }
     });
 }
@@ -907,11 +904,7 @@ pub fn poll_jobs(
                 match job.state.as_str() {
                     "completed" => {
                         if let Some(fp) = job.floor_plan_result {
-                            let wall_n = fp
-                                .geometry
-                                .as_ref()
-                                .map(|g| g.walls.len())
-                                .unwrap_or(0);
+                            let wall_n = fp.geometry.as_ref().map(|g| g.walls.len()).unwrap_or(0);
                             ai.last_proposal_summary = format!(
                                 "[{}] {} — {} room(s), {} wall solid(s)",
                                 fp.source,

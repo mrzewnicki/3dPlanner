@@ -94,6 +94,7 @@ impl WorkflowState {
 
     /// Journey may force perspective via `sync_journey_mode`; other stages leave 2D/3D alone.
     pub fn go_journey(&mut self, workspace: &mut Workspace) {
+        workspace.clear_all_selection();
         self.set_stage(WorkflowStage::Journey, workspace);
     }
 }

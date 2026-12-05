@@ -19,13 +19,17 @@ mod workspace;
 
 use ai_client::{AiUiState, poll_jobs};
 use bevy::prelude::*;
-use bevy_egui::EguiPlugin;
+use bevy::window::PrimaryWindow;
 use bevy_egui::input::egui_wants_any_pointer_input;
-use blueprint_overlay::{
-    draw_blueprint_labels, draw_blueprint_overlay, draw_room_floor_labels,
+use bevy_egui::{
+    EguiContext, EguiContextSettings, EguiFullOutput, EguiInput, EguiPlugin, EguiPostUpdateSet,
+    EguiPreUpdateSet, PrimaryEguiContext,
+};
+use blueprint_overlay::{draw_blueprint_labels, draw_blueprint_overlay, draw_room_floor_labels};
+use camera::{
+    OrbitCamera, apply_pending_camera_focus, fit_camera_to_layout, orbit_camera, sync_view_mode,
 };
 use cardinal_markers::{setup_cardinal_markers, sync_cardinal_markers};
-use camera::{OrbitCamera, fit_camera_to_layout, orbit_camera, sync_view_mode};
 use furnish_guides::{draw_furnish_guide_labels, draw_furnish_measurement_guides};
 use furniture_render::{
     setup_furniture_materials, sync_furniture_materials, sync_furniture_meshes,
@@ -36,17 +40,18 @@ use journey::{
 };
 use lighting_sync::{AppliedLightingKey, sync_scene_lighting};
 use picking::{
-    DragSession, NudgeGuideSession, draw_selection_gizmos, handle_editor_shortcuts,
-    handle_pick_and_drag,
+    DragSession, FurnitureSelectionGizmos, NudgeGuideSession, SelectionOutlineGizmos,
+    configure_selection_gizmos, draw_selection_gizmos, handle_editor_shortcuts,
+    handle_pick_and_drag, handle_scroll_rotate,
 };
+use ui::{EguiViewportHole, draw_shell};
 use project_io::{PersistState, autosave_system, load_autosave_on_startup};
 use room_render::{
-    setup_room_materials, sync_blueprint_presentation, sync_ceiling_visibility, sync_door_leaf_open,
-    sync_room_geometry, sync_surface_materials, sync_wall_cutaway,
+    setup_room_materials, sync_blueprint_presentation, sync_ceiling_visibility,
+    sync_door_leaf_open, sync_room_geometry, sync_surface_materials, sync_wall_cutaway,
 };
 use scene_setup::setup_scene;
 use surface_materials::CLEAR_COLOR_NORMAL;
-use ui::ui_shell_system;
 use workflow::WorkflowState;
 use workspace::Workspace;
 
@@ -67,12 +72,15 @@ fn main() {
             ..default()
         }))
         .add_plugins(EguiPlugin::default())
+        .init_gizmo_group::<SelectionOutlineGizmos>()
+        .init_gizmo_group::<FurnitureSelectionGizmos>()
         .init_resource::<Workspace>()
         .init_resource::<DragSession>()
         .init_resource::<NudgeGuideSession>()
         .init_resource::<PersistState>()
         .init_resource::<WorkflowState>()
         .init_resource::<JourneyState>()
+        .init_resource::<EguiViewportHole>()
         .init_resource::<AppliedLightingKey>()
         .insert_resource(AiUiState::new())
         .insert_resource(ClearColor(CLEAR_COLOR_NORMAL))
@@ -82,8 +90,13 @@ fn main() {
             ..default()
         })
         .add_systems(
+            PreUpdate,
+            configure_egui_manual.after(EguiPreUpdateSet::InitContexts),
+        )
+        .add_systems(
             Startup,
             (
+                configure_selection_gizmos,
                 setup_scene,
                 setup_room_materials,
                 setup_furniture_materials,
@@ -97,6 +110,7 @@ fn main() {
                 (
                     handle_editor_shortcuts
                         .run_if(not(bevy_egui::input::egui_wants_any_keyboard_input)),
+                    handle_scroll_rotate.run_if(not(egui_wants_any_pointer_input)),
                     handle_pick_and_drag.run_if(not(egui_wants_any_pointer_input)),
                     sync_room_geometry,
                     sync_surface_materials,
@@ -116,6 +130,7 @@ fn main() {
                     sync_journey_mode,
                     sync_view_mode.run_if(journey_stage_inactive),
                     fit_camera_to_layout.run_if(journey_stage_inactive),
+                    apply_pending_camera_focus.run_if(journey_stage_inactive),
                     journey_camera.run_if(journey_stage_active),
                     orbit_camera
                         .run_if(journey_stage_inactive)
@@ -131,16 +146,79 @@ fn main() {
                 .chain(),
         )
         .add_systems(
-            bevy_egui::EguiPrimaryContextPass,
-            (
-                ui_shell_system,
-                draw_blueprint_labels,
-                draw_room_floor_labels,
-                draw_furnish_guide_labels,
-            )
-                .chain(),
+            PostUpdate,
+            egui_frame_system.in_set(EguiPostUpdateSet::EndPass),
         )
         .run();
+}
+
+fn configure_egui_manual(
+    mut settings: Query<&mut EguiContextSettings, With<PrimaryEguiContext>>,
+) {
+    if let Ok(mut settings) = settings.single_mut() {
+        settings.run_manually = true;
+    }
+}
+
+/// Draw the shell on egui's pass root so side panels shrink the free viewport rect.
+/// A second background `Ui` left that rect full-screen, so egui reported the pointer
+/// as outside the UI. Furnish inspector clicks then also ran as world picks and
+/// cleared the furniture selection before the slider could edit it.
+fn egui_frame_system(
+    mut egui: Query<
+        (&mut EguiContext, &mut EguiInput, &mut EguiFullOutput),
+        With<PrimaryEguiContext>,
+    >,
+    mut workspace: ResMut<Workspace>,
+    mut persist: ResMut<PersistState>,
+    mut ai: ResMut<AiUiState>,
+    mut workflow: ResMut<WorkflowState>,
+    mut journey: ResMut<JourneyState>,
+    orbit_cameras: Query<&OrbitCamera, With<MainCamera>>,
+    view_cameras: Query<(&Camera, &GlobalTransform), With<MainCamera>>,
+    windows: Query<&Window, With<PrimaryWindow>>,
+    drag: Res<DragSession>,
+    nudge: Res<NudgeGuideSession>,
+    time: Res<Time>,
+    mut viewport_hole: ResMut<EguiViewportHole>,
+) -> Result {
+    let (mut egui_ctx, mut egui_input, mut egui_output) = egui.single_mut()?;
+    let focus = project_io::camera_focus_array(&orbit_cameras);
+    let raw_input = std::mem::take(&mut egui_input.0);
+    let ctx = egui_ctx.get_mut();
+    let full_output = ctx.run_ui(raw_input, |ui| {
+        draw_shell(
+            ui,
+            &mut workspace,
+            &mut persist,
+            &mut ai,
+            &mut workflow,
+            &mut journey,
+            focus,
+            &mut viewport_hole,
+        );
+        let Ok(window) = windows.single() else {
+            return;
+        };
+        let Ok((camera, cam_tf)) = view_cameras.single() else {
+            return;
+        };
+        draw_blueprint_labels(ui.ctx(), &workflow, &workspace, window, camera, cam_tf);
+        draw_room_floor_labels(ui.ctx(), &workflow, &workspace, window, camera, cam_tf);
+        draw_furnish_guide_labels(
+            ui.ctx(),
+            &workflow,
+            &drag,
+            &nudge,
+            time.elapsed_secs_f64(),
+            &workspace,
+            window,
+            camera,
+            cam_tf,
+        );
+    });
+    **egui_output = Some(full_output);
+    Ok(())
 }
 
 fn ai_poll_system(
@@ -157,13 +235,7 @@ fn ai_poll_system(
     }
     ai.poll_timer = 0.0;
     let focus = project_io::camera_focus_array(&cameras);
-    poll_jobs(
-        &mut persist,
-        &mut ai,
-        &mut workspace,
-        &mut workflow,
-        focus,
-    );
+    poll_jobs(&mut persist, &mut ai, &mut workspace, &mut workflow, focus);
 }
 
 /// Marker for the main 3D camera (orbit-controlled).
