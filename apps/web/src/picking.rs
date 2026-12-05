@@ -626,8 +626,8 @@ fn draw_soft_furniture_box(
     top: [Vec3; 4],
 ) {
     // Single-pass muted wire — readable without competing with the piece itself.
-    let edge = Color::srgba(0.55, 0.82, 0.95, 0.72);
-    let base = Color::srgba(0.40, 0.75, 0.92, 0.55);
+    let edge = Color::srgba(1.0, 0.35, 0.35, 0.72);
+    let base = Color::srgba(0.90, 0.25, 0.25, 0.55);
     for i in 0..4 {
         gizmos.line(bottom[i], bottom[(i + 1) % 4], base);
         gizmos.line(top[i], top[(i + 1) % 4], edge);
@@ -638,8 +638,8 @@ fn draw_soft_furniture_box(
 fn draw_glow_box(gizmos: &mut Gizmos<SelectionOutlineGizmos>, bottom: [Vec3; 4], top: [Vec3; 4]) {
     draw_glow_quad(gizmos, bottom, Vec3::Y);
     draw_glow_quad(gizmos, top, Vec3::Y);
-    let core = Color::srgb(0.95, 1.0, 1.0);
-    let halo = Color::srgba(0.45, 0.88, 1.0, 0.45);
+    let core = Color::srgb(1.0, 0.95, 0.95);
+    let halo = Color::srgba(1.0, 0.45, 0.45, 0.45);
     for i in 0..4 {
         gizmos.line(bottom[i], top[i], core);
         let mid = (bottom[i] + top[i]) * 0.5;
@@ -656,9 +656,9 @@ fn draw_glow_box(gizmos: &mut Gizmos<SelectionOutlineGizmos>, bottom: [Vec3; 4],
 
 fn draw_glow_quad(gizmos: &mut Gizmos<SelectionOutlineGizmos>, corners: [Vec3; 4], normal: Vec3) {
     let glow_passes = [
-        (0.03, Color::srgba(0.35, 0.82, 1.0, 0.28)),
-        (0.0, Color::srgb(0.95, 1.0, 1.0)),
-        (-0.03, Color::srgba(0.70, 0.96, 1.0, 0.55)),
+        (0.03, Color::srgba(1.0, 0.35, 0.35, 0.28)),
+        (0.0, Color::srgb(1.0, 0.95, 0.95)),
+        (-0.03, Color::srgba(1.0, 0.70, 0.70, 0.55)),
     ];
     for (offset, color) in glow_passes {
         let o = normal * offset;

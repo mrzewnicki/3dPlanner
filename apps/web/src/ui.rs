@@ -110,14 +110,14 @@ pub fn draw_shell(
             let can_undo = workspace.history.can_undo();
             let can_redo = workspace.history.can_redo();
             if ui
-                .add_enabled(can_undo, egui::Button::new("Undo"))
+                .add_enabled(can_undo, egui::Button::new("↶ Undo"))
                 .on_hover_text("Ctrl+Z")
                 .clicked()
             {
                 workspace.undo();
             }
             if ui
-                .add_enabled(can_redo, egui::Button::new("Redo"))
+                .add_enabled(can_redo, egui::Button::new("↷ Redo"))
                 .on_hover_text("Ctrl+Y")
                 .clicked()
             {

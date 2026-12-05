@@ -193,9 +193,9 @@ pub fn finish_to_material(
     let mut color = Color::srgb(finish.color[0], finish.color[1], finish.color[2]);
     if highlighted {
         color = Color::srgb(
-            (finish.color[0] * 0.85 + 0.25).min(1.0),
-            (finish.color[1] * 0.85 + 0.35).min(1.0),
-            (finish.color[2] * 0.85 + 0.45).min(1.0),
+            (finish.color[0] * 0.85 + 0.45).min(1.0),
+            (finish.color[1] * 0.85 + 0.25).min(1.0),
+            (finish.color[2] * 0.85 + 0.25).min(1.0),
         );
     }
 
@@ -224,7 +224,7 @@ pub fn finish_to_material(
         metallic,
         reflectance,
         emissive: if highlighted {
-            LinearRgba::rgb(0.05, 0.08, 0.12)
+            LinearRgba::rgb(0.12, 0.05, 0.05)
         } else {
             LinearRgba::BLACK
         },

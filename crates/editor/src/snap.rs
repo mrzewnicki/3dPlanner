@@ -24,18 +24,18 @@ fn default_true() -> bool {
 }
 
 fn default_align_distance() -> f32 {
-    0.15
+    0.05
 }
 
 impl Default for SnapSettings {
     fn default() -> Self {
         Self {
             enabled: true,
-            grid_size: 0.25,
+            grid_size: 0.05,
             wall_snap: true,
-            wall_snap_distance: 0.2,
+            wall_snap_distance: 0.05,
             furniture_align: true,
-            furniture_align_distance: 0.15,
+            furniture_align_distance: 0.05,
             show_guides: true,
         }
     }
