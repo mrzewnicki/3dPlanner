@@ -114,8 +114,11 @@ Because `stabilityai/stable-fast-3d` weights are gated on Hugging Face under the
 
 ## 4. GitHub Releases & In-App Updates
 
-### Publishing a Release
-- Pushing a version tag matching `v*.*.*` (e.g. `git tag v0.2.0 && git push origin v0.2.0`) or triggering `.github/workflows/release-windows.yml` via `workflow_dispatch` builds the release binaries, packages `InteriorDesigner-AppUpdate-vX.Y.Z-windows-x64.zip` and `sha256sums.txt`, and publishes them to **GitHub Releases**.
+### Publishing a Release (Strictly On-Demand)
+- Releases are **never** triggered automatically by `git push` (neither branch pushes nor tag pushes).
+- Instead, releases are built and published strictly **on demand**:
+  1. **Locally via `scripts/release.ps1` / `release-3dplanner` skill**: Run `.\scripts\release.ps1 -Version X.Y.Z -Publish` (or add `-BuildInstaller` to also compile `InteriorDesigner-Setup-vX.Y.Z.exe`). This builds the release binaries, packages `InteriorDesigner-AppUpdate-vX.Y.Z-windows-x64.zip` and `sha256sums.txt`, tags `vX.Y.Z`, and publishes the release to **GitHub Releases** via `gh release create`.
+  2. **Manually on GitHub Actions (`workflow_dispatch`)**: Click **Run workflow** on `.github/workflows/release-windows.yml` in the GitHub Actions UI and enter the target `version` (`X.Y.Z`) to build and publish the release on demand.
 - Full offline installer binaries (`InteriorDesigner-Setup-vX.Y.Z.exe` / `.bin`) built locally or on a self-hosted runner can also be attached to the same GitHub Release.
 
 ### How the In-App Updater Works

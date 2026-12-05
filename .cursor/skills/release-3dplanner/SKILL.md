@@ -7,6 +7,8 @@ description: Build, package, tag, and publish new Windows releases and GitHub Re
 
 Build, package, tag, and publish new Windows releases and in-app update bundles for **Interior Designer 3D Planner** (`CogiTech/3dPlanner`).
 
+> **On-Demand Only:** Releases are **never** triggered automatically on `git push` (neither branch pushes nor `v*.*.*` tag pushes). Publishing a release happens strictly **on demand** — either locally by running `.\scripts\release.ps1 -Version X.Y.Z -Publish` (via this `release-3dplanner` skill) or manually via the **Run workflow** (`workflow_dispatch`) button on `.github/workflows/release-windows.yml` in GitHub Actions.
+
 ## Release Modes
 
 ### 1. Fast App Update Release (~1-2 min, default)
