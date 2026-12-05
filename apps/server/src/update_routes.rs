@@ -493,7 +493,7 @@ mod tests {
 
         let sums = "\
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 *InteriorDesigner-AppUpdate-v0.2.0-windows-x64.zip
-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  InteriorDesigner-Setup-v0.2.0.exe
+0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  SpaceDesigner-Setup-v0.2.0.exe
 ";
         assert_eq!(
             parse_expected_sha256(sums, "InteriorDesigner-AppUpdate-v0.2.0-windows-x64.zip")

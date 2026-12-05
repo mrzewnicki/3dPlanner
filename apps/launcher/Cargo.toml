@@ -11,6 +11,9 @@ description = "Windows desktop orchestrator and self-updater for Interior Design
 name = "InteriorDesigner"
 path = "src/main.rs"
 
+[build-dependencies]
+winres = "0.1"
+
 [dependencies]
 flate2 = "1.0"
 ureq = { version = "2.12", features = ["json"] }

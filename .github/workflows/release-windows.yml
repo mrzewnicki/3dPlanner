@@ -86,10 +86,10 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
-          name: Interior Designer v${{ steps.meta.outputs.version }}
+          name: Space Designer v${{ steps.meta.outputs.version }}
           generate_release_notes: true
           files: |
             dist/InteriorDesigner-AppUpdate-v${{ steps.meta.outputs.version }}-windows-x64.zip
-            dist/InteriorDesigner-Setup-v${{ steps.meta.outputs.version }}*.exe
-            dist/InteriorDesigner-Setup-v${{ steps.meta.outputs.version }}*.bin
+            dist/SpaceDesigner-Setup-v${{ steps.meta.outputs.version }}*.exe
+            dist/SpaceDesigner-Setup-v${{ steps.meta.outputs.version }}*.bin
             dist/sha256sums.txt

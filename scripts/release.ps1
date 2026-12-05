@@ -1,14 +1,14 @@
 <#
 .SYNOPSIS
     Bumps the workspace version, builds and packages Windows release artifacts for
-    Interior Designer (3dPlanner), and optionally commits, tags, pushes, and publishes
+    Space Designer (3dPlanner), and optionally commits, tags, pushes, and publishes
     the release to GitHub Releases via `gh`.
 
 .PARAMETER Version
     Target semantic version (e.g. "0.2.0" or "v0.2.0").
 
 .PARAMETER BuildInstaller
-    Also compile the Inno Setup offline installer (`InteriorDesigner-Setup-v<Version>.exe`).
+    Also compile the Inno Setup offline installer (`SpaceDesigner-Setup-v<Version>.exe`).
 
 .PARAMETER RefreshAiRuntime
     Force running `scripts/prepare-ai-runtime.ps1` even if `runtime/python/python.exe`
@@ -52,7 +52,7 @@ $CargoTomlPath = Join-Path $WorkspaceRoot "Cargo.toml"
 $PackScript    = Join-Path $PSScriptRoot "pack-windows.ps1"
 $DistDir       = Join-Path $WorkspaceRoot "dist"
 
-Write-Host "=== Interior Designer Release Automation ($TagName) ===" -ForegroundColor Cyan
+Write-Host "=== Space Designer Release Automation ($TagName) ===" -ForegroundColor Cyan
 
 # 2. Update [workspace.package] version in root Cargo.toml
 if (-not (Test-Path $CargoTomlPath)) {
@@ -162,7 +162,7 @@ if ($Publish) {
             $AppUpdateZip,
             $ShaSumsFile
         )
-        $InstallerFiles = Get-ChildItem -Path $DistDir -File -Filter "InteriorDesigner-Setup-v$Version*" -ErrorAction SilentlyContinue
+        $InstallerFiles = Get-ChildItem -Path $DistDir -File -Filter "SpaceDesigner-Setup-v$Version*" -ErrorAction SilentlyContinue
         foreach ($inst in $InstallerFiles) {
             $Assets += $inst.FullName
         }
@@ -180,7 +180,7 @@ if ($Publish) {
             $GhArgs = @(
                 "release", "create", $TagName
             ) + $Assets + @(
-                "--title", "Interior Designer $TagName"
+                "--title", "Space Designer $TagName"
             )
             if ([string]::IsNullOrWhiteSpace($ReleaseNotes)) {
                 $GhArgs += "--generate-notes"

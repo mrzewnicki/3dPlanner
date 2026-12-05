@@ -1,9 +1,9 @@
 ﻿<#
 .SYNOPSIS
-    Builds and stages the Windows desktop distribution for Interior Designer 3D Planner,
+    Builds and stages the Windows desktop distribution for Space Designer,
     produces the lightweight GitHub Releases update archive (`InteriorDesigner-AppUpdate-v<Version>-windows-x64.zip`
     + `sha256sums.txt`), and optionally compiles the full offline Inno Setup installer
-    (`InteriorDesigner-Setup-v<Version>.exe`).
+    (`SpaceDesigner-Setup-v<Version>.exe`).
 
 .PARAMETER Version
     Release semantic version (e.g. "0.1.0"). Defaults to "0.1.0".

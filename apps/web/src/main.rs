@@ -95,8 +95,12 @@ fn main() {
             ..default()
         }),
         ..default()
-    }))
-    .add_plugins(EguiPlugin::default())
+    }));
+    #[cfg(not(target_arch = "wasm32"))]
+    app.add_plugins(bevy_wicon::WindowIconPlugin::new(include_bytes!(
+        "../../../assets/branding/app-icon.png"
+    )));
+    app.add_plugins(EguiPlugin::default())
     .init_gizmo_group::<SelectionOutlineGizmos>()
     .init_gizmo_group::<FurnitureSelectionGizmos>()
     .init_resource::<Workspace>()

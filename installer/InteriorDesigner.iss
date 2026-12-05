@@ -1,4 +1,4 @@
-; Inno Setup 6 Script for Interior Designer 3D Planner
+; Inno Setup 6 Script for Space Designer
 ; Full Offline Windows Installer (Bundled Python 3.11 + TripoSR + U2Net + DINO/CLIP caches)
 ; with optional post-install Stable Fast 3D (SF3D) download via ephemeral Hugging Face token
 ; and strict protection of user projects (data/projects, data/server-projects) and generated
@@ -8,7 +8,7 @@
   #define MyAppVersion "0.1.0"
 #endif
 
-#define MyAppName "Interior Designer 3D Planner"
+#define MyAppName "Space Designer"
 #define MyAppPublisher "CogiTech"
 #define MyAppURL "https://github.com/mrzewnicki/3dPlanner"
 #define MyAppExeName "InteriorDesigner.exe"
@@ -36,7 +36,8 @@ DiskSliceSize=2100000000
 Compression=lzma2/fast
 SolidCompression=no
 OutputDir=..\dist
-OutputBaseFilename=InteriorDesigner-Setup-v{#MyAppVersion}
+OutputBaseFilename=SpaceDesigner-Setup-v{#MyAppVersion}
+SetupIconFile=..\assets\branding\app-icon.ico
 WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible

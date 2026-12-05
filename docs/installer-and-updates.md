@@ -2,7 +2,7 @@
 
 ## 1. Directory Isolation Architecture (`%LOCALAPPDATA%\InteriorDesigner`)
 
-To guarantee that no application update (whether via the in-app GitHub Releases updater or by running a newer `InteriorDesigner-Setup-vX.Y.Z.exe` installer) can ever overwrite or delete user work, the Windows installation is strictly partitioned into three independent zones under `%LOCALAPPDATA%\InteriorDesigner`:
+To guarantee that no application update (whether via the in-app GitHub Releases updater or by running a newer `SpaceDesigner-Setup-vX.Y.Z.exe` installer) can ever overwrite or delete user work, the Windows installation is strictly partitioned into three independent zones under `%LOCALAPPDATA%\InteriorDesigner`:
 
 ```text
 %LOCALAPPDATA%\InteriorDesigner\
@@ -44,7 +44,7 @@ To guarantee that no application update (whether via the in-app GitHub Releases 
    - The update archive contains only the binaries and scripts inside `app/` (`InteriorDesigner.exe`, `server.exe`, `web.exe`, `workers/`, `migrations/`, `scripts/`).
    - During update application, only `app/` is backed up (`app.bak/`) and updated. The sibling `data/` and `models/` directories are outside `app/` and are never touched.
    - All furniture items in `data/projects/*.json` and `data/server-projects/*.json` reference generated 3D meshes by relative asset key (`furniture-assets/<asset_id>/optimized-model.glb`) resolved against `ASSET_ROOT = %LOCALAPPDATA%\InteriorDesigner\data\assets\uploads`, so every custom 3D model continues to load seamlessly after an update.
-2. **Installer Upgrades (`InteriorDesigner-Setup-vX.Y.Z.exe`)**:
+2. **Installer Upgrades (`SpaceDesigner-Setup-vX.Y.Z.exe`)**:
    - In `installer/InteriorDesigner.iss`, `[InstallDelete]` only cleans stale binaries inside `{app}\app`.
    - All directories under `{app}\data` and `{app}\models` carry `Flags: uninsneveruninstall`, and bundled model files use `Flags: onlyifdoesntexist uninsneveruninstall`.
 3. **Uninstallation (`unins000.exe`)**:
@@ -79,7 +79,7 @@ From the repository root (`j:\CogiTech\3dPlanner`), run:
    - Populates `dist/staging/app/`, `dist/staging/models/`, and skeleton `dist/staging/data/`.
 4. **Produces Release Artifacts (`dist/`)**:
    - `dist/InteriorDesigner-AppUpdate-v0.1.0-windows-x64.zip` — lightweight code-only update package (~60–150 MB).
-   - `dist/InteriorDesigner-Setup-v0.1.0.exe` (plus `.bin` slice files if >2 GB) — full offline Inno Setup installer.
+   - `dist/SpaceDesigner-Setup-v0.1.0.exe` (plus `.bin` slice files if >2 GB) — full offline Inno Setup installer.
    - `dist/sha256sums.txt` — SHA-256 checksums for all generated artifacts.
 
 #### Useful Flags for Fast Iterative Builds:
@@ -117,9 +117,9 @@ Because `stabilityai/stable-fast-3d` weights are gated on Hugging Face under the
 ### Publishing a Release (Strictly On-Demand)
 - Releases are **never** triggered automatically by `git push` (neither branch pushes nor tag pushes).
 - Instead, releases are built and published strictly **on demand**:
-  1. **Locally via `scripts/release.ps1` / `release-3dplanner` skill**: Run `.\scripts\release.ps1 -Version X.Y.Z -Publish` (or add `-BuildInstaller` to also compile `InteriorDesigner-Setup-vX.Y.Z.exe`). This builds the release binaries, packages `InteriorDesigner-AppUpdate-vX.Y.Z-windows-x64.zip` and `sha256sums.txt`, tags `vX.Y.Z`, and publishes the release to **GitHub Releases** via `gh release create`.
+  1. **Locally via `scripts/release.ps1` / `release-3dplanner` skill**: Run `.\scripts\release.ps1 -Version X.Y.Z -Publish` (or add `-BuildInstaller` to also compile `SpaceDesigner-Setup-vX.Y.Z.exe`). This builds the release binaries, packages `InteriorDesigner-AppUpdate-vX.Y.Z-windows-x64.zip` and `sha256sums.txt`, tags `vX.Y.Z`, and publishes the release to **GitHub Releases** via `gh release create`.
   2. **Manually on GitHub Actions (`workflow_dispatch`)**: Click **Run workflow** on `.github/workflows/release-windows.yml` in the GitHub Actions UI and enter the target `version` (`X.Y.Z`) to build and publish the release on demand.
-- Full offline installer binaries (`InteriorDesigner-Setup-vX.Y.Z.exe` / `.bin`) built locally or on a self-hosted runner can also be attached to the same GitHub Release.
+- Full offline installer binaries (`SpaceDesigner-Setup-vX.Y.Z.exe` / `.bin`) built locally or on a self-hosted runner can also be attached to the same GitHub Release.
 
 ### How the In-App Updater Works
 1. **Check (`GET /api/system/update-status`)**:

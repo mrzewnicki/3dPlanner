@@ -1,11 +1,11 @@
 ---
 name: release-3dplanner
-description: Build, package, tag, and publish new Windows releases and GitHub Releases updates for Interior Designer (3dPlanner). Use when the user asks to create a new release, bump the version, build the Windows installer or update zip, or publish a version to GitHub Releases.
+description: Build, package, tag, and publish new Windows releases and GitHub Releases updates for Space Designer (3dPlanner). Use when the user asks to create a new release, bump the version, build the Windows installer or update zip, or publish a version to GitHub Releases.
 ---
 
-# Release Interior Designer (3dPlanner)
+# Release Space Designer (3dPlanner)
 
-Build, package, tag, and publish new Windows releases and in-app update bundles for **Interior Designer 3D Planner** (`CogiTech/3dPlanner`).
+Build, package, tag, and publish new Windows releases and in-app update bundles for **Space Designer** (`CogiTech/3dPlanner`).
 
 > **On-Demand Only:** Releases are **never** triggered automatically on `git push` (neither branch pushes nor `v*.*.*` tag pushes). Publishing a release happens strictly **on demand** — either locally by running `.\scripts\release.ps1 -Version X.Y.Z -Publish` (via this `release-3dplanner` skill) or manually via the **Run workflow** (`workflow_dispatch`) button on `.github/workflows/release-windows.yml` in GitHub Actions.
 
@@ -26,7 +26,7 @@ powershell -ExecutionPolicy Bypass -File scripts/release.ps1 -Version X.Y.Z -Pub
 ### 2. Full Offline Installer + Update Release
 
 Produces the full offline Inno Setup installer alongside the update archive and checksums:
-- `dist/InteriorDesigner-Setup-vX.Y.Z.exe` (plus `dist/InteriorDesigner-Setup-vX.Y.Z-*.bin` disk slices when the bundled offline AI runtime exceeds 2 GB)
+- `dist/SpaceDesigner-Setup-vX.Y.Z.exe` (plus `dist/SpaceDesigner-Setup-vX.Y.Z-*.bin` disk slices when the bundled offline AI runtime exceeds 2 GB)
 - `dist/InteriorDesigner-AppUpdate-vX.Y.Z-windows-x64.zip`
 - `dist/sha256sums.txt`
 
@@ -81,7 +81,7 @@ powershell -ExecutionPolicy Bypass -File scripts/release.ps1 -Version X.Y.Z -Bui
 | Parameter | Description |
 |-----------|-------------|
 | `-Version <X.Y.Z>` | Required semantic version (`v` prefix is stripped automatically if passed). Updates `[workspace.package].version` in `Cargo.toml` and `"version"` in `cursor.manifest` if present. |
-| `-BuildInstaller` | Compiles `installer/InteriorDesigner.iss` via Inno Setup 6 (`ISCC.exe`) into `dist/InteriorDesigner-Setup-vX.Y.Z.exe`. |
+| `-BuildInstaller` | Compiles `installer/InteriorDesigner.iss` via Inno Setup 6 (`ISCC.exe`) into `dist/SpaceDesigner-Setup-vX.Y.Z.exe`. |
 | `-RefreshAiRuntime` | Forces `scripts/prepare-ai-runtime.ps1` to run even when `runtime/python/python.exe` and `models/triposr` already exist. |
 | `-SkipGit` | Updates version and builds `dist/` artifacts without creating a git commit or tag. |
 | `-Publish` | Commits `Cargo.toml` / `Cargo.lock`, creates annotated tag `vX.Y.Z`, pushes branch and tag to `origin`, and publishes artifacts to GitHub Releases via `gh release create`. |
@@ -93,7 +93,7 @@ Verify before or after publishing:
 1. Root `Cargo.toml` has `version = "X.Y.Z"` under `[workspace.package]`.
 2. Release binaries (`InteriorDesigner.exe`, `server.exe`, `web.exe`) compiled cleanly into `target/release/`.
 3. `dist/InteriorDesigner-AppUpdate-vX.Y.Z-windows-x64.zip` and `dist/sha256sums.txt` exist and are non-empty.
-4. If `-BuildInstaller` was used, `dist/InteriorDesigner-Setup-vX.Y.Z.exe` (and any `InteriorDesigner-Setup-vX.Y.Z-*.bin` slices) are listed in `dist/sha256sums.txt`.
+4. If `-BuildInstaller` was used, `dist/SpaceDesigner-Setup-vX.Y.Z.exe` (and any `SpaceDesigner-Setup-vX.Y.Z-*.bin` slices) are listed in `dist/sha256sums.txt`.
 
 ### Step 4: Commit, Tag, Push & Publish to GitHub Releases
 
@@ -110,11 +110,11 @@ git push origin "vX.Y.Z"
 gh release create "vX.Y.Z" `
   "dist/InteriorDesigner-AppUpdate-vX.Y.Z-windows-x64.zip" `
   "dist/sha256sums.txt" `
-  --title "Interior Designer vX.Y.Z" `
+  --title "Space Designer vX.Y.Z" `
   --generate-notes
 ```
 
-If `dist/InteriorDesigner-Setup-vX.Y.Z.exe` (and any `dist/InteriorDesigner-Setup-vX.Y.Z-*.bin` slices) were built, attach them to the same `gh release create` / `gh release upload "vX.Y.Z" ... --clobber` command.
+If `dist/SpaceDesigner-Setup-vX.Y.Z.exe` (and any `dist/SpaceDesigner-Setup-vX.Y.Z-*.bin` slices) were built, attach them to the same `gh release create` / `gh release upload "vX.Y.Z" ... --clobber` command.
 
 ---
 

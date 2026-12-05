@@ -11,6 +11,9 @@ description = "Bevy WASM/native frontend for the interior designer"
 name = "web"
 path = "src/main.rs"
 
+[build-dependencies]
+winres = "0.1"
+
 [dependencies]
 domain = { workspace = true }
 editor = { workspace = true }
@@ -30,6 +33,7 @@ bevy_egui = { workspace = true }
 image = { workspace = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+bevy-wicon = "0.20.0"
 rfd = "0.15"
 ureq = { version = "2.12", features = ["json"] }
 
