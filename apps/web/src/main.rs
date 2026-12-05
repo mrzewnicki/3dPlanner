@@ -1,3 +1,12 @@
+#![cfg_attr(
+    all(
+        target_os = "windows",
+        not(target_arch = "wasm32"),
+        not(debug_assertions)
+    ),
+    windows_subsystem = "windows"
+)]
+
 mod ai_client;
 mod blueprint_overlay;
 mod calculators;

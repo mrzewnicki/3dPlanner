@@ -11,8 +11,10 @@
 //!   `data/config`, `data/logs`, `models`, `.cache/image3d-jobs`) and starter `data/config/user.env`.
 //! - Loads `data/config/user.env` and configures child environment variables so `server.exe` and
 //!   `web.exe` store all user projects and generated 3D GLB furniture models inside `{root}/data/`.
-//! - Spawns `server.exe` in the background, waits for `/health`, launches `web.exe`, and shuts
-//!   down `server.exe` cleanly when the editor window closes.
+//! - Spawns `server.exe` hidden (no console window; logs → `data/logs/server.log`), waits for
+//!   `/health`, launches `web.exe`, and shuts down `server.exe` (process tree) when the editor
+//!   window closes. On Windows, both children join a kill-on-close job so a launcher crash cannot
+//!   leave backend/workers running.
 //!
 //! Update Apply mode (`--apply-update --zip <path> --root <root> [--wait-pid <pid>] [--no-relaunch]`):
 //! - Waits for running `web.exe` / `server.exe` processes to release binary locks.
@@ -32,10 +34,147 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 #[cfg(target_os = "windows")]
+use std::os::windows::io::AsRawHandle;
+#[cfg(target_os = "windows")]
 use std::os::windows::process::CommandExt;
 
 #[cfg(target_os = "windows")]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// Windows job that kills every assigned process (and their children) when the handle closes.
+/// Ensures `server.exe` / Python workers die if the launcher exits or crashes.
+#[cfg(target_os = "windows")]
+struct KillOnCloseJob {
+    handle: *mut std::ffi::c_void,
+}
+
+#[cfg(target_os = "windows")]
+impl KillOnCloseJob {
+    fn create() -> Option<Self> {
+        #[repr(C)]
+        struct JobObjectBasicLimitInformation {
+            per_process_user_time_limit: i64,
+            per_job_user_time_limit: i64,
+            limit_flags: u32,
+            minimum_working_set_size: usize,
+            maximum_working_set_size: usize,
+            active_process_limit: u32,
+            affinity: usize,
+            priority_class: u32,
+            scheduling_class: u32,
+        }
+
+        #[repr(C)]
+        struct IoCounters {
+            read_operation_count: u64,
+            write_operation_count: u64,
+            other_operation_count: u64,
+            read_transfer_count: u64,
+            write_transfer_count: u64,
+            other_transfer_count: u64,
+        }
+
+        #[repr(C)]
+        struct JobObjectExtendedLimitInformation {
+            basic_limit_information: JobObjectBasicLimitInformation,
+            io_info: IoCounters,
+            process_memory_limit: usize,
+            job_memory_limit: usize,
+            peak_process_memory_used: usize,
+            peak_job_memory_used: usize,
+        }
+
+        const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: u32 = 0x2000;
+        const JOB_OBJECT_EXTENDED_LIMIT_INFORMATION: i32 = 9;
+
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn CreateJobObjectW(
+                job_attributes: *mut std::ffi::c_void,
+                name: *const u16,
+            ) -> *mut std::ffi::c_void;
+            fn SetInformationJobObject(
+                job: *mut std::ffi::c_void,
+                job_object_info_class: i32,
+                job_object_info: *mut std::ffi::c_void,
+                job_object_info_length: u32,
+            ) -> i32;
+            fn CloseHandle(handle: *mut std::ffi::c_void) -> i32;
+        }
+
+        unsafe {
+            let handle = CreateJobObjectW(std::ptr::null_mut(), std::ptr::null());
+            if handle.is_null() {
+                return None;
+            }
+
+            let mut info = JobObjectExtendedLimitInformation {
+                basic_limit_information: JobObjectBasicLimitInformation {
+                    per_process_user_time_limit: 0,
+                    per_job_user_time_limit: 0,
+                    limit_flags: JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+                    minimum_working_set_size: 0,
+                    maximum_working_set_size: 0,
+                    active_process_limit: 0,
+                    affinity: 0,
+                    priority_class: 0,
+                    scheduling_class: 0,
+                },
+                io_info: IoCounters {
+                    read_operation_count: 0,
+                    write_operation_count: 0,
+                    other_operation_count: 0,
+                    read_transfer_count: 0,
+                    write_transfer_count: 0,
+                    other_transfer_count: 0,
+                },
+                process_memory_limit: 0,
+                job_memory_limit: 0,
+                peak_process_memory_used: 0,
+                peak_job_memory_used: 0,
+            };
+
+            let ok = SetInformationJobObject(
+                handle,
+                JOB_OBJECT_EXTENDED_LIMIT_INFORMATION,
+                &mut info as *mut _ as *mut std::ffi::c_void,
+                std::mem::size_of_val(&info) as u32,
+            );
+            if ok == 0 {
+                CloseHandle(handle);
+                return None;
+            }
+
+            Some(Self { handle })
+        }
+    }
+
+    fn assign(&self, child: &Child) -> bool {
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn AssignProcessToJobObject(
+                job: *mut std::ffi::c_void,
+                process: *mut std::ffi::c_void,
+            ) -> i32;
+        }
+
+        let process = child.as_raw_handle() as *mut std::ffi::c_void;
+        unsafe { AssignProcessToJobObject(self.handle, process) != 0 }
+    }
+}
+
+#[cfg(target_os = "windows")]
+impl Drop for KillOnCloseJob {
+    fn drop(&mut self) {
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn CloseHandle(handle: *mut std::ffi::c_void) -> i32;
+        }
+        unsafe {
+            CloseHandle(self.handle);
+        }
+    }
+}
 
 const DEFAULT_USER_ENV: &str = "\
 # Interior Designer — User Configuration
@@ -450,6 +589,10 @@ fn run_normal_launcher() -> Result<(), String> {
         .try_clone()
         .map_err(|e| format!("failed cloning server log handle: {e}"))?;
 
+    // Keep children in a kill-on-close job so a launcher crash cannot leave server/workers alive.
+    #[cfg(target_os = "windows")]
+    let job = KillOnCloseJob::create();
+
     let mut server_cmd = Command::new(&server_bin);
     server_cmd
         .current_dir(&layout.root)
@@ -462,6 +605,10 @@ fn run_normal_launcher() -> Result<(), String> {
     let mut server_child = server_cmd
         .spawn()
         .map_err(|e| format!("failed to spawn {}: {e}", server_bin.display()))?;
+    #[cfg(target_os = "windows")]
+    if let Some(job) = job.as_ref() {
+        let _ = job.assign(&server_child);
+    }
 
     let health_url = format!(
         "{}/health",
@@ -475,6 +622,10 @@ fn run_normal_launcher() -> Result<(), String> {
 
     let mut web_cmd = Command::new(&web_bin);
     web_cmd.current_dir(&layout.root).envs(&child_env);
+    // Hide any residual console for console-subsystem builds; release web.exe is GUI subsystem.
+    #[cfg(target_os = "windows")]
+    web_cmd.creation_flags(CREATE_NO_WINDOW);
+
     let mut web_child = match web_cmd.spawn() {
         Ok(child) => child,
         Err(err) => {
@@ -482,6 +633,10 @@ fn run_normal_launcher() -> Result<(), String> {
             return Err(format!("failed to spawn {}: {err}", web_bin.display()));
         }
     };
+    #[cfg(target_os = "windows")]
+    if let Some(job) = job.as_ref() {
+        let _ = job.assign(&web_child);
+    }
 
     let _ = web_child.wait();
     terminate_child(&mut server_child);
@@ -510,8 +665,22 @@ fn wait_for_server_health(health_url: &str, server_child: &mut Child, timeout: D
 
 fn terminate_child(child: &mut Child) {
     if let Ok(None) = child.try_wait() {
-        let _ = child.kill();
-        let _ = child.wait();
+        #[cfg(target_os = "windows")]
+        {
+            // /T kills the whole tree (server + Python image-to-3d workers).
+            let pid = child.id().to_string();
+            let _ = Command::new("taskkill")
+                .args(["/PID", &pid, "/T", "/F"])
+                .creation_flags(CREATE_NO_WINDOW)
+                .output();
+            let _ = child.wait();
+            return;
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
     }
 }
 
