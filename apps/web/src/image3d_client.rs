@@ -182,8 +182,8 @@ pub struct Image3dUiState {
     pub completed_job_id: Option<String>,
     pub completed_meta: Option<GeneratedAssetMetaDto>,
     pub completed_preview_def: Option<FurnitureDefinition>,
-    /// Show live 3D preview mesh in the active room before approving to library.
-    pub show_scene_preview: bool,
+    /// Dedicated turntable preview dialog (RTT), opened when a mesh is ready.
+    pub preview_dialog_open: bool,
     pub preview_turntable: bool,
     pub preview_yaw: f32,
 
@@ -230,7 +230,7 @@ impl Default for Image3dUiState {
             completed_job_id: None,
             completed_meta: None,
             completed_preview_def: None,
-            show_scene_preview: true,
+            preview_dialog_open: false,
             preview_turntable: true,
             preview_yaw: 0.0,
             events: Arc::new(Mutex::new(Vec::new())),
@@ -247,6 +247,7 @@ impl Image3dUiState {
         self.completed_job_id = None;
         self.completed_meta = None;
         self.completed_preview_def = None;
+        self.preview_dialog_open = false;
         self.status_message = "Discarded unapproved 3D preview.".into();
         self.status_is_error = false;
     }
@@ -560,7 +561,9 @@ pub fn poll_image3d_system(
         sync_server_furniture_library(&persist, &mut state);
     }
 
-    if state.show_scene_preview && state.preview_turntable && state.completed_preview_def.is_some()
+    if state.preview_dialog_open
+        && state.preview_turntable
+        && state.completed_preview_def.is_some()
     {
         state.preview_yaw = (state.preview_yaw + time.delta_secs() * 0.65) % std::f32::consts::TAU;
     }
@@ -624,6 +627,9 @@ pub fn poll_image3d_system(
                                 }
                                 state.completed_meta = job.asset_metadata;
                                 state.completed_preview_def = job.preview_definition;
+                                state.preview_dialog_open =
+                                    state.completed_preview_def.is_some();
+                                state.preview_yaw = 0.0;
                                 workspace.mark_furniture_mesh_dirty();
                             }
                             "failed" => {
@@ -677,6 +683,7 @@ pub fn poll_image3d_system(
                         state.completed_job_id = None;
                         state.completed_meta = approved.metadata;
                         state.completed_preview_def = None;
+                        state.preview_dialog_open = false;
                     }
                     Err(err) => {
                         state.status_is_error = true;

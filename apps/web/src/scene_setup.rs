@@ -1,6 +1,7 @@
 //! Base viewport: ground reference, lights, orbit camera.
 
 use bevy::prelude::*;
+use bevy_egui::PrimaryEguiContext;
 use std::f32::consts::{FRAC_PI_4, PI};
 
 use crate::MainCamera;
@@ -98,5 +99,7 @@ pub fn setup_scene(
         Transform::from_translation(eye).looking_at(orbit.focus, Vec3::Y),
         orbit,
         MainCamera,
+        // Explicit: do not let Preview3dCamera (Image RTT) steal primary egui input.
+        PrimaryEguiContext,
     ));
 }

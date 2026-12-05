@@ -13,6 +13,7 @@ use std::collections::HashMap;
 use crate::glb_assets::{GeneratedGlbCache, GlbLoadState};
 use crate::image3d_client::{Image3dUiState, UiScaleMode};
 use crate::mesh_convert::mesh_data_to_bevy;
+use crate::preview3d_pass::preview3d_render_layers;
 use crate::project_io::PersistState;
 use crate::surface_materials::furniture_blueprint_material;
 use crate::workflow::WorkflowState;
@@ -32,7 +33,7 @@ pub struct ImportedMeshPart {
     pub pbr_material: Handle<StandardMaterial>,
 }
 
-/// Marker for the pre-approval live 3D preview entity shown in the active room.
+/// Marker for the pre-approval live 3D preview entity shown in the dialog RTT pass.
 #[derive(Component)]
 pub struct Preview3dVisual {
     pub asset_path: String,
@@ -275,11 +276,10 @@ pub fn sync_furniture_meshes(
     transform_epoch.0 = workspace.furniture_transform_epoch;
 }
 
-/// Render and update the pre-approval live 3D preview mesh in the active room.
+/// Render and update the pre-approval live 3D preview mesh in the dialog RTT pass.
 #[allow(clippy::too_many_arguments)]
 pub fn sync_preview3d_visual(
     mut commands: Commands,
-    workspace: Res<Workspace>,
     persist: Res<PersistState>,
     image3d: Res<Image3dUiState>,
     mut glb_cache: ResMut<GeneratedGlbCache>,
@@ -287,7 +287,7 @@ pub fn sync_preview3d_visual(
     mut mat_assets: ResMut<Assets<StandardMaterial>>,
     mut existing: Query<(Entity, &Preview3dVisual, &mut Transform)>,
 ) {
-    let want_preview = image3d.show_scene_preview
+    let want_preview = image3d.preview_dialog_open
         && image3d
             .completed_preview_def
             .as_ref()
@@ -313,12 +313,6 @@ pub fn sync_preview3d_visual(
     glb_cache.ensure_requested(path, &persist.server_url);
     let is_ready = matches!(glb_cache.get_state(path), Some(GlbLoadState::Ready { .. }));
 
-    let room_center = workspace
-        .selected_room()
-        .or_else(|| workspace.rooms.first())
-        .map(|r| Vec3::new(r.origin_x, 0.0, r.origin_z))
-        .unwrap_or(Vec3::ZERO);
-
     let nat = natural_bounds
         .map(glam::Vec3::from_array)
         .unwrap_or(def.dimensions);
@@ -337,9 +331,12 @@ pub fn sync_preview3d_visual(
         def.dimensions
     };
     let preview_scale = compute_instance_resize_scale(def, target_dims);
-    let desired_tf = Transform::from_translation(room_center)
+    // Pivot at floor contact (Y=0); rotate for turntable presentation in the dialog.
+    let desired_tf = Transform::from_translation(Vec3::ZERO)
         .with_rotation(Quat::from_rotation_y(image3d.preview_yaw))
         .with_scale(preview_scale);
+
+    let layer = preview3d_render_layers();
 
     // Reuse existing entity if same asset_path and ready state hasn't transitioned
     if let Ok((_ent, marker, mut tf)) = existing.single_mut()
@@ -363,6 +360,7 @@ pub fn sync_preview3d_visual(
             },
             desired_tf,
             Visibility::Inherited,
+            layer.clone(),
         ))
         .id();
 
@@ -373,6 +371,7 @@ pub fn sync_preview3d_visual(
                     Mesh3d(part.mesh.clone()),
                     MeshMaterial3d(part.material.clone()),
                     part.local_transform,
+                    layer.clone(),
                 ))
                 .id();
             commands.entity(root).add_child(child);
@@ -387,7 +386,11 @@ pub fn sync_preview3d_visual(
             ..default()
         });
         let child = commands
-            .spawn((Mesh3d(placeholder_mesh), MeshMaterial3d(loading_mat)))
+            .spawn((
+                Mesh3d(placeholder_mesh),
+                MeshMaterial3d(loading_mat),
+                layer,
+            ))
             .id();
         commands.entity(root).add_child(child);
     }

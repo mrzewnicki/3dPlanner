@@ -19,6 +19,8 @@ use crate::image3d_client::{
     Image3dUiState, UiModelKind, UiScaleMode, approve_preview_to_library, cancel_local_3d_job,
     pick_furniture_photo, refresh_image3d_status, start_local_3d_generation, trigger_model_install,
 };
+use crate::library_thumbs::LibraryThumbCache;
+use crate::preview3d_pass::Preview3dPass;
 use crate::journey::JourneyState;
 use crate::project_io::{
     PersistState, delete_local_project, list_local_projects, load_from_server, load_local,
@@ -61,6 +63,8 @@ pub fn draw_shell(
     mut journey: &mut JourneyState,
     focus: [f32; 3],
     viewport_hole: &mut EguiViewportHole,
+    preview3d: &Preview3dPass,
+    library_thumbs: &mut LibraryThumbCache,
 ) {
     // Clone so panel layout can mutably borrow `ui` while windows use the context.
     // This `ui` is the pass root from `Context::run_ui`. Panels shrink its free
@@ -327,27 +331,36 @@ pub fn draw_shell(
         ai.ai_dialog_open = open;
     }
 
+    draw_image3d_preview_dialog(&ctx, persist, ai, image3d, preview3d);
+
     {
         let mut open = workflow.library_dialog_open;
         let mut request_close = false;
         let vp = ctx.viewport_rect();
         let screen_h = vp.height();
-        let lib_w = 360.0_f32;
-        let lib_h = (screen_h * 0.55).clamp(280.0, 420.0);
+        let lib_w = 420.0_f32;
+        let lib_h = (screen_h * 0.62).clamp(320.0, 520.0);
         let lib_pos = egui::pos2(
             (vp.center().x - lib_w * 0.5 + 40.0).max(vp.left() + 16.0),
             (vp.center().y - lib_h * 0.5 + 20.0).max(vp.top() + 16.0),
         );
+        library_thumbs.drain_inbox(&ctx);
         egui::Window::new("Furniture library")
             .open(&mut open)
             .collapsible(false)
             .resizable(true)
             .default_size([lib_w, lib_h])
             .default_pos(lib_pos)
-            .max_height(screen_h * 0.75)
+            .max_height(screen_h * 0.8)
             .order(egui::Order::Foreground)
             .show(&ctx, |ui| {
-                furnish_library_dialog(ui, &mut workspace, &mut workflow);
+                furnish_library_dialog(
+                    ui,
+                    &mut workspace,
+                    &mut workflow,
+                    persist,
+                    library_thumbs,
+                );
                 ui.separator();
                 if ui.button("Close").clicked() {
                     request_close = true;
@@ -1550,7 +1563,13 @@ fn furniture_room_group(
     (usize::MAX, "Outside".into())
 }
 
-fn furnish_library_dialog(ui: &mut Ui, workspace: &mut Workspace, workflow: &mut WorkflowState) {
+fn furnish_library_dialog(
+    ui: &mut Ui,
+    workspace: &mut Workspace,
+    workflow: &mut WorkflowState,
+    persist: &PersistState,
+    thumbs: &mut LibraryThumbCache,
+) {
     if workspace.editor.selected_room.is_none() {
         ui.colored_label(
             egui::Color32::from_rgb(220, 150, 40),
@@ -1602,7 +1621,7 @@ fn furnish_library_dialog(ui: &mut Ui, workspace: &mut Workspace, workflow: &mut
 
     let query = workflow.library_search.trim().to_ascii_lowercase();
     let category = workflow.library_filter_category;
-    let matches: Vec<(String, String, bool)> = workspace
+    let match_ids: Vec<String> = workspace
         .catalog
         .iter()
         .filter(|def| category.is_none_or(|cat| def.category == cat))
@@ -1624,64 +1643,105 @@ fn furnish_library_dialog(ui: &mut Ui, workspace: &mut Workspace, workflow: &mut
                 || desc.contains(&query)
                 || def.category.label().to_ascii_lowercase().contains(&query)
         })
-        .map(|def| {
-            let user_added = !is_builtin_definition_id(&def.id);
-            let is_glb = matches!(def.geometry, furniture::GeometrySpec::ImportedModel { .. });
-            let suffix = if is_glb {
-                " · 3D GLB"
-            } else if user_added {
-                " · custom"
-            } else {
-                ""
-            };
-            (
-                def.id.clone(),
-                format!(
-                    "{}  · {}  ({:.2}×{:.2}×{:.2} m){}",
-                    def.name,
-                    def.category.label(),
-                    def.dimensions.x,
-                    def.dimensions.y,
-                    def.dimensions.z,
-                    suffix
-                ),
-                user_added,
-            )
-        })
+        .map(|def| def.id.clone())
         .collect();
+
+    // Warm thumbnails for visible entries (procedural = sync, imported = async PNG).
+    {
+        let ctx = ui.ctx().clone();
+        for id in &match_ids {
+            if let Some(def) = workspace.catalog.iter().find(|d| d.id == *id) {
+                thumbs.ensure(&ctx, def, &persist.server_url);
+            }
+        }
+    }
 
     ui.separator();
     ui.weak(format!(
         "{} item(s) — custom entries can be removed",
-        matches.len()
+        match_ids.len()
     ));
 
     let can_place = workspace.editor.selected_room.is_some();
     let mut place: Option<String> = None;
     let mut remove: Option<String> = None;
+    const THUMB_UI: f32 = 56.0;
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            if matches.is_empty() {
+            if match_ids.is_empty() {
                 ui.weak("No furniture matches the current search/filter.");
             } else {
-                for (id, label, user_added) in &matches {
+                for id in &match_ids {
+                    let Some(def) = workspace.catalog.iter().find(|d| d.id == *id) else {
+                        continue;
+                    };
+                    let user_added = !is_builtin_definition_id(&def.id);
+                    let is_glb =
+                        matches!(def.geometry, furniture::GeometrySpec::ImportedModel { .. });
+                    let suffix = if is_glb {
+                        " · 3D GLB"
+                    } else if user_added {
+                        " · custom"
+                    } else {
+                        ""
+                    };
+                    let label = format!(
+                        "{}  · {}\n{:.2}×{:.2}×{:.2} m{}",
+                        def.name,
+                        def.category.label(),
+                        def.dimensions.x,
+                        def.dimensions.y,
+                        def.dimensions.z,
+                        suffix
+                    );
+
                     ui.horizontal(|ui| {
-                        let place_w = if *user_added {
+                        let thumb_size = egui::vec2(THUMB_UI, THUMB_UI);
+                        if let Some(tex) = thumbs.texture(id) {
+                            ui.add(
+                                egui::Image::new(tex)
+                                    .fit_to_exact_size(thumb_size)
+                                    .corner_radius(4.0),
+                            );
+                        } else if thumbs.is_loading(id) {
+                            let (rect, _) =
+                                ui.allocate_exact_size(thumb_size, egui::Sense::hover());
+                            ui.painter().rect_filled(
+                                rect,
+                                4.0,
+                                egui::Color32::from_rgb(48, 50, 54),
+                            );
+                            ui.painter().text(
+                                rect.center(),
+                                egui::Align2::CENTER_CENTER,
+                                "…",
+                                egui::FontId::proportional(16.0),
+                                egui::Color32::from_rgb(160, 165, 170),
+                            );
+                        } else {
+                            let (rect, _) =
+                                ui.allocate_exact_size(thumb_size, egui::Sense::hover());
+                            ui.painter().rect_filled(
+                                rect,
+                                4.0,
+                                egui::Color32::from_rgb(55, 58, 62),
+                            );
+                        }
+
+                        let place_w = if user_added {
                             (ui.available_width() - 72.0).max(80.0)
                         } else {
                             ui.available_width()
                         };
-                        if ui
-                            .add_enabled(
-                                can_place,
-                                egui::Button::new(label).min_size([place_w, 0.0].into()),
-                            )
-                            .clicked()
-                        {
+                        let row = ui.add_enabled(
+                            can_place,
+                            egui::Button::new(label).min_size([place_w, THUMB_UI].into()),
+                        );
+                        if row.clicked() {
                             place = Some(id.clone());
                         }
-                        if *user_added
+                        if user_added
                             && ui
                                 .small_button("Remove")
                                 .on_hover_text(
@@ -1692,6 +1752,7 @@ fn furnish_library_dialog(ui: &mut Ui, workspace: &mut Workspace, workflow: &mut
                             remove = Some(id.clone());
                         }
                     });
+                    ui.add_space(4.0);
                 }
             }
         });
@@ -1700,6 +1761,7 @@ fn furnish_library_dialog(ui: &mut Ui, workspace: &mut Workspace, workflow: &mut
         let _ = workspace.place_furniture(&id);
     }
     if let Some(id) = remove {
+        thumbs.invalidate(&id);
         let _ = workspace.remove_user_catalog_definition(&id);
     }
 }
@@ -1863,7 +1925,7 @@ fn draw_ai_import_step_bar(ui: &mut Ui, ai: &mut AiUiState) {
         1 => ui.weak(
             "Generate a textured GLB on the local GPU using the prepared name, dimensions, and image.",
         ),
-        _ => ui.weak("Review the generated mesh in the room, then approve or discard."),
+        _ => ui.weak("Review the generated mesh in the preview dialog, then approve or discard."),
     };
 }
 
@@ -2348,7 +2410,7 @@ fn draw_image3d_preview_step(
     let busy = image3d.is_busy();
     let Some(meta) = image3d.completed_meta.clone() else {
         ui.label("No 3D preview yet.");
-        ui.weak("Generate a model on step 2, then return here to approve.");
+        ui.weak("Generate a model on step 2 — a turntable preview dialog opens when ready.");
         if ui.button("< Back to Local 3D").clicked() {
             ai.ai_import_step = 1;
         }
@@ -2363,7 +2425,7 @@ fn draw_image3d_preview_step(
     }
 
     egui::Frame::group(ui.style()).show(ui, |ui| {
-        ui.strong("3D Preview Ready — Review before saving to Library");
+        ui.strong("3D Preview Ready — review in the dialog");
         ui.add_space(4.0);
         ui.small(format!(
             "Model: {} ({}) · {} tris, {} verts",
@@ -2391,20 +2453,11 @@ fn draw_image3d_preview_step(
             );
         }
 
-        ui.add_space(4.0);
-        ui.horizontal(|ui| {
-            ui.checkbox(&mut image3d.show_scene_preview, "Preview in 3D room");
-            ui.checkbox(&mut image3d.preview_turntable, "Turntable rotate");
-        });
-        if image3d.show_scene_preview && !image3d.preview_turntable {
-            ui.add(
-                egui::Slider::new(&mut image3d.preview_yaw, 0.0..=std::f32::consts::TAU)
-                    .text("Preview yaw"),
-            );
-        }
-
         ui.add_space(6.0);
         ui.horizontal(|ui| {
+            if ui.button("Open preview dialog").clicked() {
+                image3d.preview_dialog_open = true;
+            }
             if ui
                 .add_enabled(!busy, egui::Button::new("Approve & Place"))
                 .clicked()
@@ -2426,6 +2479,107 @@ fn draw_image3d_preview_step(
             }
         });
     });
+}
+
+fn draw_image3d_preview_dialog(
+    ctx: &egui::Context,
+    persist: &PersistState,
+    ai: &mut AiUiState,
+    image3d: &mut Image3dUiState,
+    preview3d: &Preview3dPass,
+) {
+    let has_preview = image3d.completed_preview_def.is_some() && image3d.completed_job_id.is_some();
+    if !has_preview {
+        image3d.preview_dialog_open = false;
+        return;
+    }
+
+    let mut open = image3d.preview_dialog_open;
+    if !open {
+        return;
+    }
+
+    let busy = image3d.is_busy();
+    let meta = image3d.completed_meta.clone();
+    let vp = ctx.viewport_rect();
+    let dlg_w = 560.0_f32;
+    let dlg_h = 720.0_f32;
+    let dlg_pos = egui::pos2(
+        (vp.center().x - dlg_w * 0.5).max(vp.left() + 12.0),
+        (vp.center().y - dlg_h * 0.5).max(vp.top() + 12.0),
+    );
+
+    let mut discard = false;
+
+    egui::Window::new("Generated 3D model")
+        .open(&mut open)
+        .collapsible(false)
+        .resizable(true)
+        .default_size([dlg_w, dlg_h])
+        .default_pos(dlg_pos)
+        .order(egui::Order::Foreground)
+        .show(ctx, |ui| {
+            if let Some(meta) = &meta {
+                ui.small(format!(
+                    "{} · {} tris · {:.2}×{:.2}×{:.2} m",
+                    meta.model_id,
+                    meta.triangle_count,
+                    meta.final_dimensions_m[0],
+                    meta.final_dimensions_m[1],
+                    meta.final_dimensions_m[2]
+                ));
+            }
+
+            let avail = ui.available_width().min(520.0).max(280.0);
+            let img_size = egui::vec2(avail, avail);
+            ui.add(
+                egui::Image::new(egui::load::SizedTexture::new(
+                    preview3d.egui_texture_id,
+                    img_size,
+                ))
+                .fit_to_exact_size(img_size),
+            );
+
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                ui.checkbox(&mut image3d.preview_turntable, "Turntable rotate");
+                if !image3d.preview_turntable {
+                    ui.add(
+                        egui::Slider::new(&mut image3d.preview_yaw, 0.0..=std::f32::consts::TAU)
+                            .text("Yaw"),
+                    );
+                }
+            });
+
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if ui
+                    .add_enabled(!busy, egui::Button::new("Approve & Place"))
+                    .clicked()
+                {
+                    approve_preview_to_library(persist, image3d, true);
+                }
+                if ui
+                    .add_enabled(!busy, egui::Button::new("Approve to Library"))
+                    .clicked()
+                {
+                    approve_preview_to_library(persist, image3d, false);
+                }
+                if ui
+                    .add_enabled(!busy, egui::Button::new("Discard"))
+                    .clicked()
+                {
+                    discard = true;
+                }
+            });
+        });
+
+    if discard {
+        image3d.discard_preview();
+        ai.ai_import_step = 1;
+        open = false;
+    }
+    image3d.preview_dialog_open = open && image3d.completed_preview_def.is_some();
 }
 
 fn show_ai_status(ui: &mut Ui, ai: &AiUiState, busy: bool) {

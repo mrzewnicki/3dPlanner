@@ -2,7 +2,7 @@
 
 use domain::{EntityId, OpeningKind, Room, RoomId};
 use furniture::FurnitureInstance;
-use geometry::Aabb2;
+use geometry::{Aabb2, OpeningSpan};
 use glam::{Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 
@@ -476,8 +476,21 @@ pub const WALK_RADIUS_DEFAULT: f32 = 0.22;
 /// Furniture shorter than this does not block walking (rugs / mats).
 const WALK_FURNITURE_MIN_HEIGHT: f32 = 0.15;
 
+/// Openings with sill below this are treated as walk-through (doors), not windows.
+const WALK_PASSABLE_SILL: f32 = 0.15;
+
 /// How far a door corridor extends past the wall on each side (meters).
 const DOOR_CORRIDOR_EXTENT: f32 = 0.85;
+
+/// Centerline wall used for Journey collision when `plan_solids` are rendered
+/// instead of per-room rectangular walls (open-plan interiors have no phantom sides).
+#[derive(Debug, Clone, PartialEq)]
+pub struct WalkWall {
+    pub start: Vec2,
+    pub end: Vec2,
+    pub thickness: f32,
+    pub openings: Vec<OpeningSpan>,
+}
 
 fn circle_overlaps_aabb(center: Vec2, radius: f32, aabb: Aabb2) -> bool {
     let qx = center.x.clamp(aabb.min.x, aabb.max.x);
@@ -652,8 +665,147 @@ fn wall_solids_block(point: Vec2, radius: f32, rooms: &[Room]) -> bool {
     false
 }
 
+fn walk_passable_gaps(openings: &[OpeningSpan]) -> Vec<(f32, f32)> {
+    openings
+        .iter()
+        .filter(|o| o.sill < WALK_PASSABLE_SILL && o.width > 1e-4)
+        .map(|o| (o.along, o.along + o.width))
+        .collect()
+}
+
+fn merge_along_gaps(gaps: &[(f32, f32)]) -> Vec<(f32, f32)> {
+    let mut cuts: Vec<(f32, f32)> = gaps
+        .iter()
+        .copied()
+        .filter(|(a, b)| *b > *a + 1e-4)
+        .collect();
+    cuts.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+    let mut merged: Vec<(f32, f32)> = Vec::new();
+    for (a, b) in cuts {
+        if let Some((_, end)) = merged.last_mut() {
+            if a <= *end + 1e-4 {
+                *end = (*end).max(b);
+                continue;
+            }
+        }
+        merged.push((a, b));
+    }
+    merged
+}
+
+fn circle_hits_thick_subsegment(
+    center: Vec2,
+    radius: f32,
+    start: Vec2,
+    dir: Vec2,
+    along0: f32,
+    along1: f32,
+    half_t: f32,
+) -> bool {
+    let a = start + dir * along0;
+    let b = start + dir * along1;
+    let ab = b - a;
+    let ab_len_sq = ab.length_squared();
+    let t = if ab_len_sq < 1e-12 {
+        0.0
+    } else {
+        ((center - a).dot(ab) / ab_len_sq).clamp(0.0, 1.0)
+    };
+    let closest = a + ab * t;
+    let limit = radius + half_t;
+    center.distance_squared(closest) < limit * limit
+}
+
+fn plan_wall_blocks(point: Vec2, radius: f32, wall: &WalkWall) -> bool {
+    let delta = wall.end - wall.start;
+    let len = delta.length();
+    if len < 1e-4 {
+        return false;
+    }
+    let dir = delta / len;
+    let half_t = wall.thickness.max(0.05) * 0.5;
+    let gaps = merge_along_gaps(&walk_passable_gaps(&wall.openings));
+    let mut cursor = 0.0;
+    for (ga, gb) in gaps {
+        let ga = ga.clamp(0.0, len);
+        let gb = gb.clamp(0.0, len);
+        if ga > cursor + 1e-4
+            && circle_hits_thick_subsegment(point, radius, wall.start, dir, cursor, ga, half_t)
+        {
+            return true;
+        }
+        cursor = cursor.max(gb);
+    }
+    if len > cursor + 1e-4
+        && circle_hits_thick_subsegment(point, radius, wall.start, dir, cursor, len, half_t)
+    {
+        return true;
+    }
+    false
+}
+
+fn plan_walls_block(point: Vec2, radius: f32, walls: &[WalkWall]) -> bool {
+    walls.iter().any(|w| plan_wall_blocks(point, radius, w))
+}
+
+fn in_plan_door_corridor(point: Vec2, radius: f32, walls: &[WalkWall]) -> bool {
+    let pad = radius * 0.5;
+    for wall in walls {
+        let delta = wall.end - wall.start;
+        let len = delta.length();
+        if len < 1e-4 {
+            continue;
+        }
+        let dir = delta / len;
+        let right = Vec2::new(dir.y, -dir.x);
+        let half_t = wall.thickness.max(0.05) * 0.5;
+        let local = point - wall.start;
+        let along = local.dot(dir);
+        let perp = local.dot(right).abs();
+        for o in wall
+            .openings
+            .iter()
+            .filter(|o| o.sill < WALK_PASSABLE_SILL && o.width > 1e-4)
+        {
+            let a0 = o.along - pad;
+            let a1 = o.along + o.width + pad;
+            if along >= a0 && along <= a1 && perp <= half_t + DOOR_CORRIDOR_EXTENT + pad {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn inside_any_room(point: Vec2, rooms: &[Room]) -> bool {
+    rooms
+        .iter()
+        .any(|room| expand_aabb(room_outer_aabb(room), 0.02).contains_point(point))
+}
+
 /// True when a walk position is inside the layout and not inside a solid wall.
-pub fn walkable_contains(point: Vec2, radius: f32, rooms: &[Room]) -> bool {
+///
+/// When `plan_walls` is `Some` and non-empty (AI / CAD solids rendered instead of
+/// per-room boxes), collision uses those centerlines so open-plan sides without a
+/// solid are walkable. Otherwise rectangular room walls are used.
+pub fn walkable_contains(
+    point: Vec2,
+    radius: f32,
+    rooms: &[Room],
+    plan_walls: Option<&[WalkWall]>,
+) -> bool {
+    let use_plan = plan_walls.map(|w| !w.is_empty()).unwrap_or(false);
+    if use_plan {
+        let walls = plan_walls.unwrap_or(&[]);
+        if in_plan_door_corridor(point, radius, walls) {
+            return true;
+        }
+        if plan_walls_block(point, radius, walls) {
+            return false;
+        }
+        return inside_any_room(point, rooms);
+    }
+
     // Door corridors always allow passage (overrides opposing room wall solids).
     if in_door_corridor(point, radius, rooms) {
         return true;
@@ -661,12 +813,7 @@ pub fn walkable_contains(point: Vec2, radius: f32, rooms: &[Room]) -> bool {
     if wall_solids_block(point, radius, rooms) {
         return false;
     }
-    for room in rooms {
-        if expand_aabb(room_outer_aabb(room), 0.02).contains_point(point) {
-            return true;
-        }
-    }
-    false
+    inside_any_room(point, rooms)
 }
 
 /// True when the walker circle overlaps a blocking furniture footprint.
@@ -688,12 +835,13 @@ pub fn is_walk_position_allowed(
     radius: f32,
     rooms: &[Room],
     furniture: &[FurnitureInstance],
+    plan_walls: Option<&[WalkWall]>,
 ) -> bool {
     // Furniture still blocks even in door corridors (clear the doorway).
     if furniture_blocks(point, radius, furniture) {
         return false;
     }
-    walkable_contains(point, radius, rooms)
+    walkable_contains(point, radius, rooms, plan_walls)
 }
 
 /// Move with axis separation so the walker slides along walls and furniture.
@@ -703,14 +851,15 @@ pub fn resolve_walk_move(
     radius: f32,
     rooms: &[Room],
     furniture: &[FurnitureInstance],
+    plan_walls: Option<&[WalkWall]>,
 ) -> Vec2 {
     let mut pos = from;
     let next_x = Vec2::new(from.x + delta.x, from.y);
-    if is_walk_position_allowed(next_x, radius, rooms, furniture) {
+    if is_walk_position_allowed(next_x, radius, rooms, furniture, plan_walls) {
         pos = next_x;
     }
     let next_z = Vec2::new(pos.x, pos.y + delta.y);
-    if is_walk_position_allowed(next_z, radius, rooms, furniture) {
+    if is_walk_position_allowed(next_z, radius, rooms, furniture, plan_walls) {
         pos = next_z;
     }
     pos
@@ -999,12 +1148,18 @@ mod tests {
         let room = room();
         let center = Vec2::new(room.origin_x, room.origin_z);
         let r = WALK_RADIUS_DEFAULT;
-        assert!(walkable_contains(center, r, std::slice::from_ref(&room)));
+        assert!(walkable_contains(
+            center,
+            r,
+            std::slice::from_ref(&room),
+            None
+        ));
         assert!(is_walk_position_allowed(
             center,
             r,
             std::slice::from_ref(&room),
-            &[]
+            &[],
+            None
         ));
 
         let sofa = FurnitureInstance::new(
@@ -1018,7 +1173,8 @@ mod tests {
             center,
             r,
             std::slice::from_ref(&room),
-            std::slice::from_ref(&sofa)
+            std::slice::from_ref(&sofa),
+            None
         ));
     }
 
@@ -1034,7 +1190,7 @@ mod tests {
         let wall_mid_z = room.origin_z - room.depth * 0.5 + room.wall_thickness * 0.5;
         let p = Vec2::new(door_mid_x, wall_mid_z);
         assert!(
-            walkable_contains(p, WALK_RADIUS_DEFAULT, std::slice::from_ref(&room)),
+            walkable_contains(p, WALK_RADIUS_DEFAULT, std::slice::from_ref(&room), None),
             "door corridor should be walkable"
         );
 
@@ -1047,7 +1203,8 @@ mod tests {
             walkable_contains(
                 near_door_inside,
                 WALK_RADIUS_DEFAULT,
-                std::slice::from_ref(&room)
+                std::slice::from_ref(&room),
+                None
             ),
             "approach to door from inside should be walkable"
         );
@@ -1057,7 +1214,8 @@ mod tests {
         assert!(!walkable_contains(
             outside,
             WALK_RADIUS_DEFAULT,
-            std::slice::from_ref(&room)
+            std::slice::from_ref(&room),
+            None
         ));
 
         // Solid wall beside the door still blocks.
@@ -1068,7 +1226,8 @@ mod tests {
         assert!(!walkable_contains(
             beside_door,
             WALK_RADIUS_DEFAULT,
-            std::slice::from_ref(&room)
+            std::slice::from_ref(&room),
+            None
         ));
     }
 
@@ -1090,6 +1249,7 @@ mod tests {
             r,
             std::slice::from_ref(&room),
             std::slice::from_ref(&sofa),
+            None,
         );
         assert!(
             next.x < from.x + delta.x - 0.05,
@@ -1099,7 +1259,105 @@ mod tests {
             next,
             r,
             std::slice::from_ref(&room),
-            std::slice::from_ref(&sofa)
+            std::slice::from_ref(&sofa),
+            None
+        ));
+    }
+
+    #[test]
+    fn walk_plan_walls_skip_open_plan_shared_edge() {
+        // Living (left) + Hallway (right) share x=2 with no solid — matches AI open zones.
+        let living = Room::new(ProjectId::new(), "Living")
+            .with_dimensions(4.0, 4.0, 2.7)
+            .with_origin(0.0, 0.0);
+        let hallway = Room::new(ProjectId::new(), "Hallway")
+            .with_dimensions(2.0, 4.0, 2.7)
+            .with_origin(3.0, 0.0);
+        let rooms = [living, hallway];
+
+        // Without plan walls, the shared rectangular sides block (invisible when
+        // plan_solids hide those sides).
+        let on_shared = Vec2::new(2.0, 0.0);
+        assert!(
+            !walkable_contains(on_shared, WALK_RADIUS_DEFAULT, &rooms, None),
+            "room boxes alone still block the shared edge"
+        );
+
+        // Exterior shell only (no interior partition at x=2).
+        let plan = vec![
+            WalkWall {
+                start: Vec2::new(-2.0, -2.0),
+                end: Vec2::new(4.0, -2.0),
+                thickness: 0.2,
+                openings: Vec::new(),
+            },
+            WalkWall {
+                start: Vec2::new(-2.0, 2.0),
+                end: Vec2::new(4.0, 2.0),
+                thickness: 0.2,
+                openings: Vec::new(),
+            },
+            WalkWall {
+                start: Vec2::new(-2.0, -2.0),
+                end: Vec2::new(-2.0, 2.0),
+                thickness: 0.2,
+                openings: Vec::new(),
+            },
+            WalkWall {
+                start: Vec2::new(4.0, -2.0),
+                end: Vec2::new(4.0, 2.0),
+                thickness: 0.2,
+                openings: Vec::new(),
+            },
+        ];
+        assert!(
+            walkable_contains(on_shared, WALK_RADIUS_DEFAULT, &rooms, Some(&plan)),
+            "open-plan shared edge must be walkable with plan solids"
+        );
+        assert!(walkable_contains(
+            Vec2::new(0.0, 0.0),
+            WALK_RADIUS_DEFAULT,
+            &rooms,
+            Some(&plan)
+        ));
+        // Exterior south wall still blocks.
+        assert!(!walkable_contains(
+            Vec2::new(0.0, -2.0),
+            WALK_RADIUS_DEFAULT,
+            &rooms,
+            Some(&plan)
+        ));
+    }
+
+    #[test]
+    fn walk_plan_wall_door_gap_passable() {
+        let room = Room::new(ProjectId::new(), "Living")
+            .with_dimensions(4.0, 4.0, 2.7)
+            .with_origin(0.0, 0.0);
+        let plan = vec![WalkWall {
+            start: Vec2::new(-2.0, -2.0),
+            end: Vec2::new(2.0, -2.0),
+            thickness: 0.2,
+            openings: vec![OpeningSpan {
+                along: 1.55,
+                width: 0.9,
+                sill: 0.0,
+                height: 2.1,
+            }],
+        }];
+        let door_mid = Vec2::new(0.0, -2.0);
+        assert!(walkable_contains(
+            door_mid,
+            WALK_RADIUS_DEFAULT,
+            std::slice::from_ref(&room),
+            Some(&plan)
+        ));
+        let beside = Vec2::new(-1.7, -2.0);
+        assert!(!walkable_contains(
+            beside,
+            WALK_RADIUS_DEFAULT,
+            std::slice::from_ref(&room),
+            Some(&plan)
         ));
     }
 }

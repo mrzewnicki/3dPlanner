@@ -88,7 +88,36 @@ pub async fn fetch_product_html(
 
     let status = response.status();
     if !status.is_success() {
-        return Err(ProductError::Fetch(format!("HTTP {status}")));
+        let host = final_url.host_str().unwrap_or("shop");
+        let datadome = response
+            .headers()
+            .get("x-datadome-cid")
+            .is_some()
+            || response
+                .headers()
+                .get_all(reqwest::header::SET_COOKIE)
+                .iter()
+                .any(|v| {
+                    v.to_str()
+                        .map(|s| s.to_ascii_lowercase().contains("datadome"))
+                        .unwrap_or(false)
+                });
+        let msg = match status.as_u16() {
+            401 | 403 if datadome => format!(
+                "{host} blocked automated access (bot protection / DataDome). \
+                 Paste name, brand and dimensions manually, or upload a product photo instead."
+            ),
+            401 | 403 => format!(
+                "{host} refused the request (HTTP {status}). \
+                 Many shops block server-side import — fill manual fields or upload a photo."
+            ),
+            429 => format!(
+                "{host} rate-limited the request (HTTP 429). Wait a moment and try again, \
+                 or fill manual fields."
+            ),
+            _ => format!("HTTP {status} from {host}"),
+        };
+        return Err(ProductError::Fetch(msg));
     }
 
     let content_type = response

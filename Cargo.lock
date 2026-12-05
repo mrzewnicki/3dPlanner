@@ -7718,6 +7718,7 @@ dependencies = [
  "furniture",
  "geometry",
  "glam 0.30.10",
+ "image",
  "js-sys",
  "rfd",
  "scene",

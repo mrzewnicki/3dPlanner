@@ -1471,7 +1471,7 @@ pub fn import_product_url(persist: &PersistState, ai: &mut AiUiState) {
         },
         Err(ureq::Error::Status(code, resp)) => {
             let msg = resp.into_string().unwrap_or_default();
-            ai.set_err(format!("Import HTTP {code}: {msg}"));
+            ai.set_err(format_import_http_error(code, &msg));
         }
         Err(e) => {
             ai.set_err(format!(
@@ -1506,8 +1506,8 @@ pub fn import_product_url(persist: &PersistState, ai: &mut AiUiState) {
                 push_browser_ai_event(BrowserAiEvent::ProductImported(result));
             }
             Ok((status, text)) => {
-                push_browser_ai_event(BrowserAiEvent::Error(format!(
-                    "Import HTTP {status}: {text}"
+                push_browser_ai_event(BrowserAiEvent::Error(format_import_http_error(
+                    status, &text,
                 )));
             }
             Err(err) => {
@@ -1517,6 +1517,26 @@ pub fn import_product_url(persist: &PersistState, ai: &mut AiUiState) {
             }
         }
     });
+}
+
+fn format_import_http_error(status: u16, body: &str) -> String {
+    let trimmed = body.trim();
+    if let Ok(v) = serde_json::from_str::<serde_json::Value>(trimmed) {
+        let message = v
+            .get("message")
+            .and_then(|m| m.as_str())
+            .unwrap_or(trimmed);
+        let code = v
+            .get("code")
+            .and_then(|c| c.as_str())
+            .unwrap_or("error");
+        return format!("Import failed ({code}): {message}");
+    }
+    if trimmed.is_empty() {
+        format!("Import HTTP {status}")
+    } else {
+        format!("Import HTTP {status}: {trimmed}")
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]

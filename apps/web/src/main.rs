@@ -10,7 +10,9 @@ mod journey;
 mod lighting_sync;
 mod measurement_draw;
 mod mesh_convert;
+mod library_thumbs;
 mod picking;
+mod preview3d_pass;
 mod project_io;
 mod room_render;
 mod scene_setup;
@@ -24,8 +26,8 @@ use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use bevy_egui::input::egui_wants_any_pointer_input;
 use bevy_egui::{
-    EguiContext, EguiContextSettings, EguiFullOutput, EguiInput, EguiPlugin, EguiPostUpdateSet,
-    EguiPreUpdateSet, PrimaryEguiContext,
+    EguiContext, EguiContextSettings, EguiFullOutput, EguiGlobalSettings, EguiInput, EguiPlugin,
+    EguiPostUpdateSet, EguiPreUpdateSet, PrimaryEguiContext,
 };
 use blueprint_overlay::{draw_blueprint_labels, draw_blueprint_overlay, draw_room_floor_labels};
 use camera::{
@@ -37,6 +39,8 @@ use furniture_render::{
     setup_furniture_materials, sync_furniture_materials, sync_furniture_meshes,
     sync_furniture_transforms, sync_preview3d_visual,
 };
+use library_thumbs::LibraryThumbCache;
+use preview3d_pass::{Preview3dPass, setup_preview3d_pass, sync_preview3d_camera};
 use glb_assets::{poll_glb_asset_loads_system, register_generated_glb_source};
 use image3d_client::{Image3dUiState, poll_image3d_system};
 use journey::{
@@ -89,6 +93,7 @@ fn main() {
     .init_resource::<EguiViewportHole>()
     .init_resource::<AppliedLightingKey>()
     .init_resource::<Image3dUiState>()
+    .init_resource::<LibraryThumbCache>()
     .insert_resource(glb_cache)
     .insert_resource(AiUiState::new())
     .insert_resource(ClearColor(CLEAR_COLOR_NORMAL))
@@ -97,6 +102,8 @@ fn main() {
         brightness: 220.0,
         ..default()
     })
+    // Multi-camera (main window + Image-to-3D RTT): pin PrimaryEguiContext on MainCamera.
+    .add_systems(PreStartup, disable_egui_auto_primary_context)
     .add_systems(
         PreUpdate,
         configure_egui_manual.after(EguiPreUpdateSet::InitContexts),
@@ -106,6 +113,7 @@ fn main() {
         (
             configure_selection_gizmos,
             setup_scene,
+            setup_preview3d_pass,
             setup_room_materials,
             setup_furniture_materials,
             setup_cardinal_markers,
@@ -132,6 +140,7 @@ fn main() {
                 sync_furniture_meshes,
                 sync_furniture_materials,
                 sync_preview3d_visual,
+                sync_preview3d_camera,
             )
                 .chain(),
             (
@@ -163,6 +172,12 @@ fn main() {
     .run();
 }
 
+fn disable_egui_auto_primary_context(mut settings: ResMut<EguiGlobalSettings>) {
+    // Required with Preview3dCamera (RenderTarget::Image). Otherwise auto-create may
+    // attach PrimaryEguiContext to the RTT camera and window UI clicks stop working.
+    settings.auto_create_primary_context = false;
+}
+
 fn configure_egui_manual(mut settings: Query<&mut EguiContextSettings, With<PrimaryEguiContext>>) {
     if let Ok(mut settings) = settings.single_mut() {
         settings.run_manually = true;
@@ -191,6 +206,8 @@ fn egui_frame_system(
     nudge: Res<NudgeGuideSession>,
     time: Res<Time>,
     mut viewport_hole: ResMut<EguiViewportHole>,
+    preview3d: Res<Preview3dPass>,
+    mut library_thumbs: ResMut<LibraryThumbCache>,
 ) -> Result {
     let (mut egui_ctx, mut egui_input, mut egui_output) = egui.single_mut()?;
     let focus = project_io::camera_focus_array(&orbit_cameras);
@@ -207,6 +224,8 @@ fn egui_frame_system(
             &mut journey,
             focus,
             &mut viewport_hole,
+            &preview3d,
+            &mut library_thumbs,
         );
         let Ok(window) = windows.single() else {
             return;
