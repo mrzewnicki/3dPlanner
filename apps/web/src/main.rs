@@ -1,5 +1,6 @@
 mod ai_client;
 mod blueprint_overlay;
+mod calculators;
 mod camera;
 mod cardinal_markers;
 mod furnish_guides;
@@ -32,6 +33,7 @@ use bevy_egui::{
     EguiPostUpdateSet, EguiPreUpdateSet, PrimaryEguiContext,
 };
 use blueprint_overlay::{draw_blueprint_labels, draw_blueprint_overlay, draw_room_floor_labels};
+use calculators::CalculatorUiState;
 use camera::{
     OrbitCamera, apply_pending_camera_focus, fit_camera_to_layout, orbit_camera, sync_view_mode,
 };
@@ -98,6 +100,7 @@ fn main() {
     .init_resource::<AppliedLightingKey>()
     .init_resource::<Image3dUiState>()
     .init_resource::<LibraryThumbCache>()
+    .init_resource::<CalculatorUiState>()
     .insert_resource(glb_cache)
     .insert_resource(AiUiState::new())
     .insert_resource(ClearColor(CLEAR_COLOR_NORMAL))
@@ -129,9 +132,14 @@ fn main() {
         (
             (
                 handle_editor_shortcuts
+                    .run_if(calculators_stage_inactive)
                     .run_if(not(bevy_egui::input::egui_wants_any_keyboard_input)),
-                handle_scroll_rotate.run_if(not(egui_wants_any_pointer_input)),
-                handle_pick_and_drag.run_if(not(egui_wants_any_pointer_input)),
+                handle_scroll_rotate
+                    .run_if(calculators_stage_inactive)
+                    .run_if(not(egui_wants_any_pointer_input)),
+                handle_pick_and_drag
+                    .run_if(calculators_stage_inactive)
+                    .run_if(not(egui_wants_any_pointer_input)),
                 sync_room_geometry,
                 sync_surface_materials,
                 sync_blueprint_presentation,
@@ -157,6 +165,7 @@ fn main() {
                 journey_camera.run_if(journey_stage_active),
                 orbit_camera
                     .run_if(journey_stage_inactive)
+                    .run_if(calculators_stage_inactive)
                     .run_if(not(egui_wants_any_pointer_input)),
                 draw_blueprint_overlay,
                 draw_selection_gizmos,
@@ -189,6 +198,10 @@ fn configure_egui_manual(mut settings: Query<&mut EguiContextSettings, With<Prim
     }
 }
 
+fn calculators_stage_inactive(workflow: Res<WorkflowState>) -> bool {
+    workflow.uses_3d_viewport()
+}
+
 /// Bundle shell resources so `egui_frame_system` stays within Bevy's SystemParam limit.
 #[derive(SystemParam)]
 struct EguiShellParams<'w> {
@@ -199,6 +212,7 @@ struct EguiShellParams<'w> {
     workflow: ResMut<'w, WorkflowState>,
     journey: ResMut<'w, JourneyState>,
     print_export: ResMut<'w, PrintExportState>,
+    calculators: ResMut<'w, CalculatorUiState>,
     viewport_hole: ResMut<'w, EguiViewportHole>,
     preview3d: Res<'w, Preview3dPass>,
     library_thumbs: ResMut<'w, LibraryThumbCache>,
@@ -236,6 +250,7 @@ fn egui_frame_system(
             &mut shell.workflow,
             &mut shell.journey,
             &mut shell.print_export,
+            &mut shell.calculators,
             focus,
             &mut shell.viewport_hole,
             &shell.preview3d,

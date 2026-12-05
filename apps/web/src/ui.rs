@@ -65,6 +65,7 @@ pub fn draw_shell(
     mut workflow: &mut WorkflowState,
     mut journey: &mut JourneyState,
     mut print_export: &mut PrintExportState,
+    calculators: &mut crate::calculators::CalculatorUiState,
     focus: [f32; 3],
     viewport_hole: &mut EguiViewportHole,
     preview3d: &Preview3dPass,
@@ -125,11 +126,14 @@ pub fn draw_shell(
             ui.separator();
             let mode = workspace.editor.view_mode;
             let journey_active = workflow.stage == WorkflowStage::Journey;
-            ui.add_enabled_ui(!journey_active, |ui| {
+            let calculators_active = workflow.stage == WorkflowStage::Calculators;
+            ui.add_enabled_ui(!journey_active && !calculators_active, |ui| {
                 if ui
                     .selectable_label(mode == ViewMode::TopDown2D, "2D")
                     .on_hover_text(if journey_active {
                         "2D is disabled during Journey"
+                    } else if calculators_active {
+                        "2D/3D scene view toggle is disabled in Calculators"
                     } else {
                         "Top-down plan (V / 2)"
                     })
@@ -138,13 +142,19 @@ pub fn draw_shell(
                     workspace.set_view_mode(ViewMode::TopDown2D);
                 }
             });
-            if ui
-                .selectable_label(mode == ViewMode::Perspective3D, "3D")
-                .on_hover_text("Perspective (V / 3)")
-                .clicked()
-            {
-                workspace.set_view_mode(ViewMode::Perspective3D);
-            }
+            ui.add_enabled_ui(!calculators_active, |ui| {
+                if ui
+                    .selectable_label(mode == ViewMode::Perspective3D, "3D")
+                    .on_hover_text(if calculators_active {
+                        "2D/3D scene view toggle is disabled in Calculators"
+                    } else {
+                        "Perspective (V / 3)"
+                    })
+                    .clicked()
+                {
+                    workspace.set_view_mode(ViewMode::Perspective3D);
+                }
+            });
 
             if !journey_active && workflow.stage == WorkflowStage::Furnish {
                 ui.separator();
@@ -196,6 +206,13 @@ pub fn draw_shell(
                     .clicked()
                 {
                     workflow.go_furnish(&mut workspace);
+                }
+                if ui
+                    .selectable_label(stage == WorkflowStage::Calculators, "Calculators")
+                    .on_hover_text("Surface area (m²) and tile layout calculators")
+                    .clicked()
+                {
+                    workflow.go_calculators(&mut workspace);
                 }
                 if ui
                     .selectable_label(stage == WorkflowStage::Journey, "Journey")
@@ -251,6 +268,16 @@ pub fn draw_shell(
                     (WorkflowStage::Furnish, ColumnSlot::Lower) => {
                         furnish_left_lower(ui, &mut workspace);
                     }
+                    (WorkflowStage::Calculators, ColumnSlot::Upper) => {
+                        crate::calculators::draw_calculators_left_upper(
+                            ui,
+                            calculators,
+                            &workspace,
+                        );
+                    }
+                    (WorkflowStage::Calculators, ColumnSlot::Lower) => {
+                        crate::calculators::draw_calculators_left_lower(ui, calculators);
+                    }
                     (WorkflowStage::Journey, ColumnSlot::Upper) => {
                         journey_left_upper(ui, &mut journey, &workspace);
                     }
@@ -294,6 +321,12 @@ pub fn draw_shell(
                     }
                     (WorkflowStage::Furnish, ColumnSlot::Lower) => {
                         furnish_right_lower(ui, &mut workspace, &mut workflow);
+                    }
+                    (WorkflowStage::Calculators, ColumnSlot::Upper) => {
+                        crate::calculators::draw_calculators_right_upper(ui, calculators);
+                    }
+                    (WorkflowStage::Calculators, ColumnSlot::Lower) => {
+                        crate::calculators::draw_calculators_right_lower(ui, calculators);
                     }
                     (WorkflowStage::Journey, ColumnSlot::Upper) => {
                         journey_right_upper(ui, &journey, &workspace);
@@ -452,6 +485,11 @@ pub fn draw_shell(
                         "LMB: select/drag · Shift+LMB: multi · Esc: deselect · Q/E: rotate · Ctrl+Z/Y: undo/redo · V: 2D/3D",
                     );
                 }
+                WorkflowStage::Calculators => {
+                    ui.label(
+                        "Calculators: 1. Surface Area (m²) · 2. Tile Layout & Offcut Reuse · Green: full uncut tiles · Yellow: high cut-density zones",
+                    );
+                }
                 WorkflowStage::Journey => {
                     ui.label(
                         "WASD: walk · Shift: sprint · LMB: look · Esc: release look · walls & furniture block",
@@ -515,13 +553,26 @@ pub fn draw_shell(
         autosave_if_needed(&mut workspace, &mut persist, focus);
     }
 
-    let hole = ui.available_rect_before_wrap();
-    viewport_hole.min_x = hole.min.x;
-    viewport_hole.min_y = hole.min.y;
-    viewport_hole.max_x = hole.max.x;
-    viewport_hole.max_y = hole.max.y;
-    viewport_hole.pixels_per_point = ctx.pixels_per_point();
-    viewport_hole.ready = hole.width() > 1.0 && hole.height() > 1.0;
+    if workflow.stage == WorkflowStage::Calculators {
+        egui::CentralPanel::default()
+            .frame(
+                egui::Frame::central_panel(ui.style())
+                    .fill(egui::Color32::from_rgb(18, 21, 27))
+                    .inner_margin(egui::Margin::same(8)),
+            )
+            .show(ui, |ui| {
+                crate::calculators::draw_calculators_center_panel(ui, calculators);
+            });
+        viewport_hole.ready = false;
+    } else {
+        let hole = ui.available_rect_before_wrap();
+        viewport_hole.min_x = hole.min.x;
+        viewport_hole.min_y = hole.min.y;
+        viewport_hole.max_x = hole.max.x;
+        viewport_hole.max_y = hole.max.y;
+        viewport_hole.pixels_per_point = ctx.pixels_per_point();
+        viewport_hole.ready = hole.width() > 1.0 && hole.height() > 1.0;
+    }
 }
 
 #[derive(Clone, Copy)]

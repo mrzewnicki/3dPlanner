@@ -1,4 +1,4 @@
-//! Multi-stage editor pipeline: Project → Layout → Decorate → Furnish → Journey → Export.
+//! Multi-stage editor pipeline: Project → Layout → Decorate → Furnish → Calculators → Journey → Export.
 
 use bevy::prelude::Resource;
 use furniture::FurnitureCategory;
@@ -12,6 +12,7 @@ pub enum WorkflowStage {
     Layout,
     Decorate,
     Furnish,
+    Calculators,
     Journey,
     Export,
 }
@@ -55,19 +56,26 @@ impl Default for WorkflowState {
 }
 
 impl WorkflowState {
-    /// Blueprint presentation is available in every stage except Journey.
+    /// True when the active workflow stage uses the 3D scene viewport.
+    pub fn uses_3d_viewport(&self) -> bool {
+        self.stage != WorkflowStage::Calculators
+    }
+
+    /// Blueprint presentation is available in every 3D viewport stage except Journey.
     pub fn blueprint_active(&self) -> bool {
-        self.stage != WorkflowStage::Journey && self.blueprint
+        self.uses_3d_viewport() && self.stage != WorkflowStage::Journey && self.blueprint
     }
 
-    /// Floor name labels are available in every stage except Journey.
+    /// Floor name labels are available in every 3D viewport stage except Journey.
     pub fn room_labels_active(&self) -> bool {
-        self.stage != WorkflowStage::Journey && self.show_room_labels
+        self.uses_3d_viewport() && self.stage != WorkflowStage::Journey && self.show_room_labels
     }
 
-    /// Room dimension lines are available in every stage except Journey (either toggled or in Blueprint).
+    /// Room dimension lines are available in every 3D viewport stage except Journey (either toggled or in Blueprint).
     pub fn room_dimensions_active(&self) -> bool {
-        self.stage != WorkflowStage::Journey && (self.show_room_dimensions || self.blueprint)
+        self.uses_3d_viewport()
+            && self.stage != WorkflowStage::Journey
+            && (self.show_room_dimensions || self.blueprint)
     }
 
     fn set_stage(&mut self, stage: WorkflowStage, workspace: &mut Workspace) {
@@ -99,6 +107,10 @@ impl WorkflowState {
 
     pub fn go_furnish(&mut self, workspace: &mut Workspace) {
         self.set_stage(WorkflowStage::Furnish, workspace);
+    }
+
+    pub fn go_calculators(&mut self, workspace: &mut Workspace) {
+        self.set_stage(WorkflowStage::Calculators, workspace);
     }
 
     /// Journey may force perspective via `sync_journey_mode`; other stages leave 2D/3D alone.
