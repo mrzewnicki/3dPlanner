@@ -124,7 +124,7 @@ dependencies = [
 
 [[package]]
 name = "ai"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2401,7 +2401,7 @@ checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
 name = "calculators"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "geometry",
  "glam 0.30.10",
@@ -2541,7 +2541,7 @@ dependencies = [
 
 [[package]]
 name = "collision"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "domain",
  "furniture",
@@ -2964,7 +2964,7 @@ dependencies = [
 
 [[package]]
 name = "domain"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "serde",
@@ -3008,7 +3008,7 @@ dependencies = [
 
 [[package]]
 name = "editor"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "domain",
  "furniture",
@@ -3290,7 +3290,7 @@ dependencies = [
 
 [[package]]
 name = "floorplan"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "domain",
  "geometry",
@@ -3395,7 +3395,7 @@ checksum = "e6d5a32815ae3f33302d95fdcb2ce17862f8c65363dcfd29360480ba1001fc9c"
 
 [[package]]
 name = "furniture"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "domain",
  "geometry",
@@ -3512,7 +3512,7 @@ dependencies = [
 
 [[package]]
 name = "geometry"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "glam 0.30.10",
  "serde",
@@ -4253,7 +4253,7 @@ dependencies = [
 
 [[package]]
 name = "image3d"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -4513,7 +4513,7 @@ dependencies = [
 
 [[package]]
 name = "launcher"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "flate2",
  "ureq",
@@ -5631,7 +5631,7 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
 name = "persistence"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "chrono",
@@ -5793,7 +5793,7 @@ checksum = "e8cf8e6a8aa66ce33f63993ffc4ea4271eb5b0530a9002db8455ea6050c77bfa"
 
 [[package]]
 name = "print"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "glam 0.30.10",
  "image",
@@ -5822,7 +5822,7 @@ dependencies = [
 
 [[package]]
 name = "product"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "furniture",
  "glam 0.30.10",
@@ -6386,7 +6386,7 @@ dependencies = [
 
 [[package]]
 name = "scene"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "domain",
  "editor",
@@ -6555,7 +6555,7 @@ dependencies = [
 
 [[package]]
 name = "server"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "ai",
  "axum",
@@ -6617,7 +6617,7 @@ dependencies = [
 
 [[package]]
 name = "shared"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "domain",
@@ -7015,7 +7015,7 @@ checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
 name = "storage"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "chrono",
@@ -8047,7 +8047,7 @@ dependencies = [
 
 [[package]]
 name = "web"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "bevy",

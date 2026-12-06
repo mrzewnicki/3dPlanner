@@ -1,4 +1,4 @@
-[workspace]
+﻿[workspace]
 resolver = "2"
 members = [
     "apps/web",
@@ -23,7 +23,7 @@ members = [
 default-members = ["apps/web", "apps/server", "apps/launcher"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 license = "MIT"
 authors = ["CogiTech"]
