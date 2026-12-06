@@ -253,7 +253,7 @@ fn main() {
     match parse_cli_args(&args) {
         Ok(LauncherMode::Normal) => {
             if let Err(err) = run_normal_launcher() {
-                eprintln!("InteriorDesigner launcher error: {err}");
+                show_launcher_error("Interior Designer launcher error", &err);
                 std::process::exit(1);
             }
         }
@@ -268,13 +268,48 @@ fn main() {
                     &install_root,
                     &format!("ERROR applying update from {}: {err}", zip_path.display()),
                 );
-                eprintln!("InteriorDesigner update error: {err}");
+                show_launcher_error("Interior Designer update error", &err);
                 std::process::exit(1);
             }
         }
         Err(err) => {
-            eprintln!("{err}");
+            show_launcher_error("Interior Designer", &err);
             std::process::exit(2);
+        }
+    }
+}
+
+fn show_launcher_error(title: &str, message: &str) {
+    eprintln!("{title}: {message}");
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        let to_wide = |s: &str| -> Vec<u16> {
+            std::ffi::OsStr::new(s)
+                .encode_wide()
+                .chain(std::iter::once(0))
+                .collect()
+        };
+        let title_w = to_wide(title);
+        let message_w = to_wide(message);
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn MessageBoxW(
+                hwnd: *mut std::ffi::c_void,
+                text: *const u16,
+                caption: *const u16,
+                utype: u32,
+            ) -> i32;
+        }
+        const MB_OK: u32 = 0x0000_0000;
+        const MB_ICONERROR: u32 = 0x0000_0010;
+        unsafe {
+            MessageBoxW(
+                std::ptr::null_mut(),
+                message_w.as_ptr(),
+                title_w.as_ptr(),
+                MB_OK | MB_ICONERROR,
+            );
         }
     }
 }
@@ -602,14 +637,6 @@ fn run_normal_launcher() -> Result<(), String> {
     #[cfg(target_os = "windows")]
     server_cmd.creation_flags(CREATE_NO_WINDOW);
 
-    let mut server_child = server_cmd
-        .spawn()
-        .map_err(|e| format!("failed to spawn {}: {e}", server_bin.display()))?;
-    #[cfg(target_os = "windows")]
-    if let Some(job) = job.as_ref() {
-        let _ = job.assign(&server_child);
-    }
-
     let health_url = format!(
         "{}/health",
         child_env
@@ -618,7 +645,26 @@ fn run_normal_launcher() -> Result<(), String> {
             .unwrap_or_else(|| "http://127.0.0.1:8080".into())
             .trim_end_matches('/')
     );
-    wait_for_server_health(&health_url, &mut server_child, Duration::from_secs(15));
+    if http_ok(&health_url) {
+        return Err(format!(
+            "API already responding at {health_url}. Another Interior Designer / server.exe is using this port, so this install cannot start its own backend.\n\nClose the other instance (and any `target\\debug\\server.exe`), then launch again.\nDetails: {}",
+            layout.data_logs_dir.join("server.log").display()
+        ));
+    }
+
+    let mut server_child = server_cmd
+        .spawn()
+        .map_err(|e| format!("failed to spawn {}: {e}", server_bin.display()))?;
+    #[cfg(target_os = "windows")]
+    if let Some(job) = job.as_ref() {
+        let _ = job.assign(&server_child);
+    }
+
+    if let Err(err) = wait_for_server_health(&health_url, &mut server_child, Duration::from_secs(15))
+    {
+        terminate_child(&mut server_child);
+        return Err(err);
+    }
 
     let mut web_cmd = Command::new(&web_bin);
     web_cmd.current_dir(&layout.root).envs(&child_env);
@@ -643,24 +689,52 @@ fn run_normal_launcher() -> Result<(), String> {
     Ok(())
 }
 
-fn wait_for_server_health(health_url: &str, server_child: &mut Child, timeout: Duration) {
+fn http_ok(url: &str) -> bool {
+    let agent = ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_millis(400))
+        .timeout_read(Duration::from_millis(400))
+        .build();
+    matches!(agent.get(url).call(), Ok(resp) if (200..300).contains(&resp.status()))
+}
+
+fn wait_for_server_health(
+    health_url: &str,
+    server_child: &mut Child,
+    timeout: Duration,
+) -> Result<(), String> {
     let start = Instant::now();
     while start.elapsed() < timeout {
-        if let Ok(Some(_)) = server_child.try_wait() {
-            // Server exited early (e.g. port already bound by an existing instance).
-            break;
+        match server_child.try_wait() {
+            Ok(Some(status)) => {
+                return Err(format!(
+                    "server.exe exited before becoming ready ({status}). \
+Port is often already in use by another Interior Designer / `server.exe` \
+(e.g. a local `target\\debug\\server.exe`). Close that process, check data/logs/server.log, then retry."
+                ));
+            }
+            Ok(None) => {}
+            Err(e) => return Err(format!("failed polling server.exe status: {e}")),
         }
-        let agent = ureq::AgentBuilder::new()
-            .timeout_connect(Duration::from_millis(400))
-            .timeout_read(Duration::from_millis(400))
-            .build();
-        if let Ok(resp) = agent.get(health_url).call()
-            && (200..300).contains(&resp.status())
-        {
-            break;
+
+        if http_ok(health_url) {
+            // Require our child to still be alive so we do not attach web.exe to a foreign server.
+            match server_child.try_wait() {
+                Ok(None) => return Ok(()),
+                Ok(Some(status)) => {
+                    return Err(format!(
+                        "server.exe exited right after /health became reachable ({status}). \
+Another process may own {health_url}."
+                    ));
+                }
+                Err(e) => return Err(format!("failed polling server.exe status: {e}")),
+            }
         }
         thread::sleep(Duration::from_millis(200));
     }
+    Err(format!(
+        "timed out waiting for server health at {health_url} ({}s)",
+        timeout.as_secs()
+    ))
 }
 
 fn terminate_child(child: &mut Child) {

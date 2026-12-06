@@ -292,7 +292,6 @@ dialog.latest_release: "Latest release: v%{version}"
 dialog.this_project: this project
 dialog.update_package: "Update package: %{asset}"
 dialog.update_saved_at: "Saved package: %{path}"
-dialog.updates_guarantee: "Guarantee: Updates replace only `app/` binaries and scripts. Your saved projects (`data/projects`, `data/server-projects`), generated 3D GLB furniture models (`data/assets/uploads/furniture-assets`), and AI weights (`models/`) are never overwritten."
 dialog.updates_title: Application Updates · GitHub Releases
 dialog.view_on_github: View on GitHub
 export.file: "File: %{name}"

@@ -552,10 +552,6 @@ pub fn draw_shell(
                     }
                 });
                 ui.separator();
-                ui.weak(
-                    crate::i18n::t("dialog.updates_guarantee"),
-                );
-                ui.separator();
 
                 if persist.updater.status_is_error {
                     ui.colored_label(
