@@ -28,7 +28,7 @@ use crate::print_export::{
     PrintExportState, export_left_lower, export_left_upper, export_right_lower, export_right_upper,
 };
 use crate::project_io::{
-    PersistState, autosave_if_needed, delete_local_project, list_local_projects, load_local,
+    PersistState, autosave_if_needed, delete_local_project, load_local,
     pick_open_path, save_local,
 };
 use crate::surface_materials::TEXTURE_PRESETS;
@@ -228,6 +228,7 @@ pub fn draw_shell(
                     .clicked()
                 {
                     workflow.go_project(&mut workspace);
+                    persist.invalidate_local_projects_cache();
                 }
                 if ui
                     .selectable_label(stage == WorkflowStage::Layout, crate::i18n::t("workflow.layout"))
@@ -808,6 +809,16 @@ fn split_column_panel(
     );
 }
 
+fn format_project_modified_at(updated_at: chrono::DateTime<chrono::Utc>) -> String {
+    let local = updated_at.with_timezone(&chrono::Local);
+    let when = if &*rust_i18n::locale() == crate::i18n::LOCALE_PL {
+        local.format("%d.%m.%Y %H:%M").to_string()
+    } else {
+        local.format("%Y-%m-%d %H:%M").to_string()
+    };
+    t_args("project.modified", &[("when", &when)])
+}
+
 fn project_left_upper(
     ui: &mut Ui,
     workspace: &mut Workspace,
@@ -847,7 +858,7 @@ fn project_left_upper(
     });
     ui.weak(crate::i18n::t("project.open_hint"));
 
-    let locals = list_local_projects();
+    let locals = persist.cached_local_projects().to_vec();
     let current = persist.last_local_path.clone();
     if locals.is_empty() {
         ui.weak(crate::i18n::t("project.none_yet"));
@@ -855,25 +866,48 @@ fn project_left_upper(
         let mut load_path: Option<PathBuf> = None;
         let mut ask_delete: Option<PathBuf> = None;
         egui::ScrollArea::vertical()
-            .max_height(200.0)
+            .max_height(220.0)
             .show(ui, |ui| {
                 for entry in &locals {
                     let is_current = current.as_ref().is_some_and(|p| p == &entry.path);
-                    egui::Frame::group(ui.style())
-                        .inner_margin(egui::Margin::symmetric(8, 6))
-                        .show(ui, |ui| {
+                    let mut row = egui::Frame::group(ui.style())
+                        .inner_margin(egui::Margin::symmetric(8, 6));
+                    if is_current {
+                        row = row.stroke(egui::Stroke::new(
+                            2.0,
+                            egui::Color32::from_rgb(64, 140, 255),
+                        ));
+                    }
+                    row.show(ui, |ui| {
                             ui.horizontal(|ui| {
                                 ui.vertical(|ui| {
-                                    let title = if is_current {
-                                        format!("* {}", entry.title)
-                                    } else {
-                                        entry.title.clone()
-                                    };
-                                    ui.label(egui::RichText::new(title).strong());
+                                    ui.horizontal(|ui| {
+                                        ui.label(egui::RichText::new(&entry.title).strong());
+                                        if is_current {
+                                            ui.weak(crate::i18n::t("project.current"));
+                                        }
+                                    });
+                                    if let Some(updated_at) = entry.updated_at {
+                                        ui.weak(format_project_modified_at(updated_at));
+                                    }
+                                    if entry.updated_at.is_some()
+                                        || entry.room_count > 0
+                                        || entry.furniture_count > 0
+                                    {
+                                        ui.weak(t_args(
+                                            "project.stats",
+                                            &[
+                                                ("rooms", &entry.room_count.to_string()),
+                                                ("furniture", &entry.furniture_count.to_string()),
+                                            ],
+                                        ));
+                                    }
                                     if entry.is_autosave {
                                         ui.weak(crate::i18n::t("project.crash_recovery"));
                                     } else {
-                                        ui.weak(&entry.file_name);
+                                        ui.weak(
+                                            egui::RichText::new(&entry.file_name).small().weak(),
+                                        );
                                     }
                                 });
                                 ui.with_layout(
@@ -886,10 +920,11 @@ fn project_left_upper(
                                         {
                                             ask_delete = Some(entry.path.clone());
                                         }
-                                        if ui
-                                            .button(crate::i18n::t("project.open"))
-                                            .on_hover_text(crate::i18n::t("project.load_hint"))
-                                            .clicked()
+                                        if !is_current
+                                            && ui
+                                                .button(crate::i18n::t("project.open"))
+                                                .on_hover_text(crate::i18n::t("project.load_hint"))
+                                                .clicked()
                                         {
                                             load_path = Some(entry.path.clone());
                                         }

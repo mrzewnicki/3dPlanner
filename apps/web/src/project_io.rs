@@ -1,7 +1,9 @@
 //! Local JSON + optional HTTP project persistence (no Bevy handles in files).
 
 use bevy::prelude::*;
+use chrono::{DateTime, Utc};
 use scene::ProjectDocument;
+use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -142,6 +144,10 @@ pub struct PersistState {
     pub pending_delete_project: Option<PathBuf>,
     /// In-app GitHub Releases updater state.
     pub updater: crate::update_client::UpdateUiState,
+    /// Cached enriched local project list (avoid re-parsing JSON every frame).
+    pub local_projects_cache: Vec<LocalProjectEntry>,
+    /// When true, next UI read refreshes [`Self::local_projects_cache`].
+    pub local_projects_dirty: bool,
 }
 
 impl Default for PersistState {
@@ -159,7 +165,24 @@ impl Default for PersistState {
             last_error: None,
             pending_delete_project: None,
             updater: crate::update_client::UpdateUiState::default(),
+            local_projects_cache: Vec::new(),
+            local_projects_dirty: true,
         }
+    }
+}
+
+impl PersistState {
+    pub fn invalidate_local_projects_cache(&mut self) {
+        self.local_projects_dirty = true;
+    }
+
+    /// Return the cached local project list, refreshing when dirty.
+    pub fn cached_local_projects(&mut self) -> &[LocalProjectEntry] {
+        if self.local_projects_dirty {
+            self.local_projects_cache = list_local_projects();
+            self.local_projects_dirty = false;
+        }
+        &self.local_projects_cache
     }
 }
 
@@ -319,37 +342,90 @@ pub struct LocalProjectEntry {
     pub path: PathBuf,
     /// File name including `.json`.
     pub file_name: String,
-    /// Short title for the list (no extension; autosave called out).
+    /// Display title (`project.name` when readable; autosave uses i18n).
     pub title: String,
     pub is_autosave: bool,
+    /// From document metadata when the JSON parses; `None` on parse failure.
+    pub updated_at: Option<DateTime<Utc>>,
+    pub room_count: usize,
+    pub furniture_count: usize,
+}
+
+fn fallback_title_from_file_name(file_name: &str) -> String {
+    Path::new(file_name)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or(file_name)
+        .replace('_', " ")
+}
+
+fn entry_from_path(path: PathBuf) -> LocalProjectEntry {
+    let file_name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("project.json")
+        .to_string();
+    let is_autosave = file_name.eq_ignore_ascii_case(AUTOSAVE_FILENAME);
+    let fallback_title = if is_autosave {
+        crate::i18n::t("project.autosave_title")
+    } else {
+        fallback_title_from_file_name(&file_name)
+    };
+
+    let mut title = fallback_title;
+    let mut updated_at = None;
+    let mut room_count = 0;
+    let mut furniture_count = 0;
+
+    if let Ok(doc) = read_json_file(&path) {
+        if is_autosave {
+            title = crate::i18n::t("project.autosave_title");
+        } else {
+            let name = doc.project.name.trim();
+            title = if name.is_empty() {
+                fallback_title_from_file_name(&file_name)
+            } else {
+                name.to_string()
+            };
+        }
+        updated_at = Some(doc.project.updated_at);
+        room_count = doc.rooms.len();
+        furniture_count = doc.furniture.len();
+    }
+
+    LocalProjectEntry {
+        path,
+        file_name,
+        title,
+        is_autosave,
+        updated_at,
+        room_count,
+        furniture_count,
+    }
+}
+
+fn sort_local_projects(out: &mut [LocalProjectEntry]) {
+    out.sort_by(|a, b| match (a.is_autosave, b.is_autosave) {
+        (true, false) => Ordering::Less,
+        (false, true) => Ordering::Greater,
+        _ => match (a.updated_at, b.updated_at) {
+            (Some(a_ts), Some(b_ts)) => b_ts.cmp(&a_ts).then_with(|| {
+                a.title
+                    .to_ascii_lowercase()
+                    .cmp(&b.title.to_ascii_lowercase())
+            }),
+            (Some(_), None) => Ordering::Less,
+            (None, Some(_)) => Ordering::Greater,
+            (None, None) => a
+                .title
+                .to_ascii_lowercase()
+                .cmp(&b.title.to_ascii_lowercase()),
+        },
+    });
 }
 
 /// Local project JSON files available to open from the Project stage.
 pub fn list_local_projects() -> Vec<LocalProjectEntry> {
-    fn entry_from_path(path: PathBuf) -> LocalProjectEntry {
-        let file_name = path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("project.json")
-            .to_string();
-        let is_autosave = file_name.eq_ignore_ascii_case(AUTOSAVE_FILENAME);
-        let title = if is_autosave {
-            "Autosave (recovery)".to_string()
-        } else {
-            Path::new(&file_name)
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or(&file_name)
-                .replace('_', " ")
-        };
-        LocalProjectEntry {
-            path,
-            file_name,
-            title,
-            is_autosave,
-        }
-    }
-
     #[cfg(not(target_arch = "wasm32"))]
     {
         let dir = projects_dir();
@@ -366,14 +442,7 @@ pub fn list_local_projects() -> Vec<LocalProjectEntry> {
             })
             .map(|e| entry_from_path(e.path()))
             .collect();
-        out.sort_by(|a, b| match (a.is_autosave, b.is_autosave) {
-            (true, false) => std::cmp::Ordering::Less,
-            (false, true) => std::cmp::Ordering::Greater,
-            _ => a
-                .title
-                .to_ascii_lowercase()
-                .cmp(&b.title.to_ascii_lowercase()),
-        });
+        sort_local_projects(&mut out);
         out
     }
     #[cfg(target_arch = "wasm32")]
@@ -389,14 +458,7 @@ pub fn list_local_projects() -> Vec<LocalProjectEntry> {
                 }
             }
         }
-        out.sort_by(|a, b| match (a.is_autosave, b.is_autosave) {
-            (true, false) => std::cmp::Ordering::Less,
-            (false, true) => std::cmp::Ordering::Greater,
-            _ => a
-                .title
-                .to_ascii_lowercase()
-                .cmp(&b.title.to_ascii_lowercase()),
-        });
+        sort_local_projects(&mut out);
         out
     }
 }
@@ -426,6 +488,7 @@ pub fn delete_local_project(persist: &mut PersistState, path: &Path) {
             }
             persist.last_error = None;
             persist.status = crate::i18n::t_fmt("io.deleted", "path", path.display());
+            persist.invalidate_local_projects_cache();
         }
         Err(err) => {
             persist.last_error = Some(err.clone());
@@ -463,6 +526,7 @@ pub fn save_local(
             persist.last_local_path = Some(path.clone());
             persist.last_error = None;
             persist.status = crate::i18n::t_fmt("io.saved_local", "path", path.display());
+            persist.invalidate_local_projects_cache();
         }
         Err(err) => {
             persist.last_error = Some(err.clone());
@@ -494,6 +558,7 @@ pub fn load_local(workspace: &mut Workspace, persist: &mut PersistState, path: O
                     persist.last_error = None;
                     persist.status = crate::i18n::t_fmt("io.loaded", "path", path.display());
                     workspace.pending_camera_fit = true;
+                    persist.invalidate_local_projects_cache();
                 }
                 Err(err) => {
                     persist.last_error = Some(err.to_string());
@@ -567,10 +632,16 @@ pub fn autosave_if_needed(
         Ok(target_path)
     })() {
         Ok(target_path) => {
+            let wrote_new_path = persist.last_local_path.as_ref() != Some(&target_path);
             workspace.mark_clean();
             persist.last_local_path = Some(target_path.clone());
             persist.status = crate::i18n::t_fmt("io.autosaved", "path", target_path.display());
             persist.last_error = None;
+            // Only refresh the list when a new file appears; metadata dates refresh on
+            // explicit save/load/delete or when re-entering the Project stage.
+            if wrote_new_path {
+                persist.invalidate_local_projects_cache();
+            }
         }
         Err(err) => {
             persist.last_error = Some(err.clone());

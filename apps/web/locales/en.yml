@@ -496,6 +496,7 @@ project.analyzing: Analyzing plan...
 project.analyzing_short: Analyzing...
 project.autosave_title: Autosave (recovery)
 project.crash_recovery: Crash-recovery snapshot
+project.current: open
 project.delete_hint: Delete this saved project...
 project.floor_plan: Floor plan
 project.heading: Project
@@ -503,14 +504,16 @@ project.lighting: Lighting
 project.lighting_hint: "When off, sun/fill are disabled (flat look); time of day is ignored"
 project.lights_off: Lights off · flat ambient (time of day unused)
 project.load_hint: Load this project
+project.modified: "Modified %{when}"
 project.name: Name
 project.no_plan: No plan uploaded yet.
 project.none_yet: No local projects yet — Save from the menubar to create one.
 project.open: Open
 project.open_file: Open file...
 project.open_file_hint: Open a project JSON from disk / picker
-project.open_hint: "Open a saved file, or delete ones you no longer need."
+project.open_hint: "Open a saved project from the list, or delete ones you no longer need."
 project.orientation: "Orientation & lighting"
+project.stats: "%{rooms} rooms · %{furniture} furniture"
 project.preview_ready: Preview ready — open Layout
 project.ready_analyze: Ready to analyze
 project.replace: Replace...

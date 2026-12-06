@@ -496,6 +496,7 @@ project.analyzing: Analizowanie planu...
 project.analyzing_short: Analiza...
 project.autosave_title: Autozapis (odzyskiwanie)
 project.crash_recovery: Migawka odzyskiwania po awarii
+project.current: otwarty
 project.delete_hint: Usuń ten zapisany projekt...
 project.floor_plan: Rzut
 project.heading: Projekt
@@ -503,14 +504,16 @@ project.lighting: Oświetlenie
 project.lighting_hint: "Gdy wyłączone, słońce/fill są nieaktywne (płaski wygląd); pora dnia jest ignorowana"
 project.lights_off: Światła wyłączone · płaskie ambient (pora dnia nieużywana)
 project.load_hint: Wczytaj ten projekt
+project.modified: "Zmodyfikowano %{when}"
 project.name: Nazwa
 project.no_plan: Nie przesłano jeszcze planu.
 project.none_yet: "Brak lokalnych projektów — Zapisz z paska menu, aby utworzyć."
 project.open: Otwórz
 project.open_file: Otwórz plik...
 project.open_file_hint: Otwórz JSON projektu z dysku / pickera
-project.open_hint: Otwórz zapisany plik albo usuń zbędne.
+project.open_hint: Otwórz zapisany projekt z listy albo usuń zbędne.
 project.orientation: Orientacja i oświetlenie
+project.stats: "%{rooms} pokoje · %{furniture} meble"
 project.preview_ready: Podgląd gotowy — otwórz Układ
 project.ready_analyze: Gotowe do analizy
 project.replace: Zamień...
