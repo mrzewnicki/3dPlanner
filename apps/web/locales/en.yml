@@ -281,12 +281,17 @@ dialog.delete: Delete
 dialog.delete_project_title: Delete project?
 dialog.download_install: "Download & Install v%{version} (Safe Update)"
 dialog.download_install_hint: "Saves your current project, downloads AppUpdate.zip, verifies SHA-256, updates app/, and restarts Interior Designer."
+dialog.download_update: "Download update v%{version}"
+dialog.download_update_hint: "Downloads AppUpdate.zip and verifies SHA-256 checksum into the local updates folder."
 dialog.furniture_library_title: Furniture library
 dialog.github_repo: "GitHub repo:"
+dialog.install_update: "Install updates"
+dialog.install_update_hint: "Saves your current project, installs the downloaded update into app/, and restarts Interior Designer."
 dialog.installed_version: "Installed version: v%{version}"
 dialog.latest_release: "Latest release: v%{version}"
 dialog.this_project: this project
 dialog.update_package: "Update package: %{asset}"
+dialog.update_saved_at: "Saved package: %{path}"
 dialog.updates_guarantee: "Guarantee: Updates replace only `app/` binaries and scripts. Your saved projects (`data/projects`, `data/server-projects`), generated 3D GLB furniture models (`data/assets/uploads/furniture-assets`), and AI weights (`models/`) are never overwritten."
 dialog.updates_title: Application Updates (GitHub Releases)
 dialog.view_on_github: View on GitHub
@@ -572,6 +577,9 @@ update.applying: "Downloading AppUpdate.zip & verifying SHA-256 (user projects a
 update.available: "Update available: v%{latest} (current v%{current})"
 update.checking: Checking GitHub Releases for updates…
 update.click_check: Click Check for updates to query GitHub Releases.
+update.downloaded: "Update downloaded and verified: %{path}. Click 'Install updates' to apply."
+update.downloading: "Downloading AppUpdate.zip & verifying SHA-256…"
+update.installing: "Installing update and restarting application (user projects and 3D models are preserved)…"
 update.up_to_date: "Up to date (v%{version})"
 wall.edge.east: Right of plan (+X)
 wall.edge.north: Bottom of plan (+Z)

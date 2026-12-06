@@ -6562,6 +6562,7 @@ dependencies = [
  "base64 0.22.1",
  "domain",
  "dotenvy",
+ "flate2",
  "furniture",
  "image",
  "image3d",

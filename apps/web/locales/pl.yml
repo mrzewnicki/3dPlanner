@@ -281,12 +281,17 @@ dialog.delete: Usuń
 dialog.delete_project_title: Usunąć projekt?
 dialog.download_install: "Pobierz i zainstaluj v%{version} (bezpieczna aktualizacja)"
 dialog.download_install_hint: "Zapisuje bieżący projekt, pobiera AppUpdate.zip, weryfikuje SHA-256, aktualizuje app/ i restartuje Interior Designer."
+dialog.download_update: "Pobierz aktualizację v%{version}"
+dialog.download_update_hint: "Pobiera paczkę AppUpdate.zip, weryfikuje sumę SHA-256 i zapisuje w folderze aktualizacji."
 dialog.furniture_library_title: Biblioteka mebli
 dialog.github_repo: "Repozytorium GitHub:"
+dialog.install_update: "Instaluj aktualizacje"
+dialog.install_update_hint: "Zapisuje bieżący projekt, instaluje pobraną aktualizację w app/ i restartuje Interior Designer."
 dialog.installed_version: "Zainstalowana wersja: v%{version}"
 dialog.latest_release: "Najnowsze wydanie: v%{version}"
 dialog.this_project: ten projekt
 dialog.update_package: "Pakiet aktualizacji: %{asset}"
+dialog.update_saved_at: "Zapisana paczka: %{path}"
 dialog.updates_guarantee: "Gwarancja: Aktualizacje zastępują tylko binaria i skrypty w `app/`. Zapisane projekty (`data/projects`, `data/server-projects`), wygenerowane modele GLB (`data/assets/uploads/furniture-assets`) oraz wagi AI (`models/`) nigdy nie są nadpisywane."
 dialog.updates_title: Aktualizacje aplikacji (GitHub Releases)
 dialog.view_on_github: Zobacz na GitHub
@@ -572,6 +577,9 @@ update.applying: Pobieranie AppUpdate.zip i weryfikacja SHA-256 (projekty i mode
 update.available: "Dostępna aktualizacja: v%{latest} (obecna v%{current})"
 update.checking: Sprawdzanie aktualizacji na GitHub Releases…
 update.click_check: "Kliknij Sprawdź aktualizacje, aby odpytać GitHub Releases."
+update.downloaded: "Aktualizacja pobrana i zweryfikowana: %{path}. Kliknij 'Instaluj aktualizacje', aby zainstalować."
+update.downloading: "Pobieranie AppUpdate.zip i weryfikacja SHA-256…"
+update.installing: "Instalowanie aktualizacji i restart aplikacji (projekty i modele 3D są zachowane)…"
 update.up_to_date: "Aktualne (v%{version})"
 wall.edge.east: Prawa planu (+X)
 wall.edge.north: Dół planu (+Z)

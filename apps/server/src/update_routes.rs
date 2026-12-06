@@ -1,4 +1,4 @@
-//! GitHub Releases self-updater endpoints (`/api/system/update-status`, `/api/system/update-apply`).
+//! GitHub Releases self-updater endpoints (`/api/system/update-status`, `/api/system/update-download`, `/api/system/update-apply`).
 //!
 //! Guarantees that in-app updates only replace `{install_root}/app/` via `updater-runner.exe`,
 //! leaving `{install_root}/data/` (user projects + generated 3D GLB furniture models) and
@@ -9,8 +9,10 @@ use crate::state::AppState;
 use axum::extract::{Query, State};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use flate2::read::DeflateDecoder;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
@@ -21,6 +23,7 @@ pub const DEFAULT_UPDATE_REPO: &str = "mrzewnicki/3dPlanner";
 pub fn update_router() -> Router<AppState> {
     Router::new()
         .route("/api/system/update-status", get(get_update_status))
+        .route("/api/system/update-download", post(post_update_download))
         .route("/api/system/update-apply", post(post_update_apply))
 }
 
@@ -48,8 +51,20 @@ pub struct UpdateStatusResponse {
     pub sha256_asset_url: Option<String>,
     pub published_at: Option<String>,
     pub notes: Option<String>,
+    pub can_download: bool,
     pub can_self_update: bool,
+    pub cached_zip_path: Option<String>,
     pub data_preserved_note: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpdateDownloadResponse {
+    pub status: String,
+    pub target_version: String,
+    pub asset_name: String,
+    pub zip_path: String,
+    pub sha256_verified: bool,
+    pub message: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -212,6 +227,212 @@ pub fn parse_expected_sha256(sums_text: &str, asset_name: &str) -> Option<String
     None
 }
 
+fn sanitize_asset_filename(asset_name: &str) -> String {
+    asset_name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
+
+fn is_launcher_zip_entry(raw_name: &str) -> bool {
+    let normalized = raw_name.replace('\\', "/");
+    let trimmed = normalized.trim_start_matches('/');
+    let stripped = if let Some(rest) = trimmed
+        .strip_prefix("app/")
+        .or_else(|| trimmed.strip_prefix("APP/"))
+    {
+        rest
+    } else if trimmed.len() > 4 && trimmed[..4].eq_ignore_ascii_case("app/") {
+        &trimmed[4..]
+    } else {
+        trimmed
+    };
+    stripped.eq_ignore_ascii_case("InteriorDesigner.exe")
+        || stripped.eq_ignore_ascii_case("InteriorDesigner")
+}
+
+/// Extract `InteriorDesigner.exe` (or `InteriorDesigner`) from an `AppUpdate` zip archive into `dst_path`.
+pub fn extract_launcher_from_zip(zip_path: &Path, dst_path: &Path) -> Result<(), String> {
+    let bytes = std::fs::read(zip_path)
+        .map_err(|e| format!("failed reading {}: {e}", zip_path.display()))?;
+    if bytes.len() < 22 {
+        return Err("invalid zip archive (too short)".into());
+    }
+
+    let max_comment = 65535usize;
+    let min_eocd_pos = bytes.len().saturating_sub(22 + max_comment);
+    let mut eocd_pos = None;
+    for pos in (min_eocd_pos..=bytes.len() - 22).rev() {
+        if &bytes[pos..pos + 4] == b"PK\x05\x06" {
+            eocd_pos = Some(pos);
+            break;
+        }
+    }
+    let eocd = eocd_pos.ok_or("corrupt zip archive (EOCD signature not found)")?;
+    let total_entries = u16::from_le_bytes([bytes[eocd + 10], bytes[eocd + 11]]) as usize;
+    let cd_size = u32::from_le_bytes([
+        bytes[eocd + 12],
+        bytes[eocd + 13],
+        bytes[eocd + 14],
+        bytes[eocd + 15],
+    ]) as usize;
+    let cd_offset = u32::from_le_bytes([
+        bytes[eocd + 16],
+        bytes[eocd + 17],
+        bytes[eocd + 18],
+        bytes[eocd + 19],
+    ]) as usize;
+
+    if cd_offset.saturating_add(cd_size) > bytes.len() {
+        return Err("corrupt zip archive (central directory out of bounds)".into());
+    }
+
+    let mut cursor = cd_offset;
+    for _ in 0..total_entries {
+        if cursor + 46 > bytes.len() || &bytes[cursor..cursor + 4] != b"PK\x01\x02" {
+            return Err("corrupt zip central directory entry".into());
+        }
+        let method = u16::from_le_bytes([bytes[cursor + 10], bytes[cursor + 11]]);
+        let comp_size = u32::from_le_bytes([
+            bytes[cursor + 20],
+            bytes[cursor + 21],
+            bytes[cursor + 22],
+            bytes[cursor + 23],
+        ]) as usize;
+        let uncomp_size = u32::from_le_bytes([
+            bytes[cursor + 24],
+            bytes[cursor + 25],
+            bytes[cursor + 26],
+            bytes[cursor + 27],
+        ]) as usize;
+        let name_len = u16::from_le_bytes([bytes[cursor + 28], bytes[cursor + 29]]) as usize;
+        let extra_len = u16::from_le_bytes([bytes[cursor + 30], bytes[cursor + 31]]) as usize;
+        let comment_len = u16::from_le_bytes([bytes[cursor + 32], bytes[cursor + 33]]) as usize;
+        let local_header_offset = u32::from_le_bytes([
+            bytes[cursor + 42],
+            bytes[cursor + 43],
+            bytes[cursor + 44],
+            bytes[cursor + 45],
+        ]) as usize;
+
+        let name_start = cursor + 46;
+        let name_end = name_start + name_len;
+        if name_end + extra_len + comment_len > bytes.len() {
+            return Err("corrupt zip entry name bounds".into());
+        }
+        let raw_name = std::str::from_utf8(&bytes[name_start..name_end])
+            .map_err(|_| "zip entry name is not valid UTF-8")?;
+        cursor = name_end + extra_len + comment_len;
+
+        if !is_launcher_zip_entry(raw_name) {
+            continue;
+        }
+
+        if local_header_offset + 30 > bytes.len()
+            || &bytes[local_header_offset..local_header_offset + 4] != b"PK\x03\x04"
+        {
+            return Err(format!("corrupt local file header for `{raw_name}`"));
+        }
+        let l_name_len = u16::from_le_bytes([
+            bytes[local_header_offset + 26],
+            bytes[local_header_offset + 27],
+        ]) as usize;
+        let l_extra_len = u16::from_le_bytes([
+            bytes[local_header_offset + 28],
+            bytes[local_header_offset + 29],
+        ]) as usize;
+        let data_start = local_header_offset + 30 + l_name_len + l_extra_len;
+        let data_end = data_start.saturating_add(comp_size);
+        if data_end > bytes.len() {
+            return Err(format!("compressed data out of bounds for `{raw_name}`"));
+        }
+        let comp_slice = &bytes[data_start..data_end];
+
+        let decoded = match method {
+            0 => comp_slice.to_vec(),
+            8 => {
+                let mut decoder = DeflateDecoder::new(comp_slice);
+                let mut out = Vec::with_capacity(uncomp_size);
+                decoder
+                    .read_to_end(&mut out)
+                    .map_err(|e| format!("deflate error in `{raw_name}`: {e}"))?;
+                out
+            }
+            other => {
+                return Err(format!(
+                    "unsupported zip compression method {other} for `{raw_name}`"
+                ));
+            }
+        };
+
+        if decoded.len() != uncomp_size {
+            return Err(format!(
+                "size mismatch for `{raw_name}` (expected {uncomp_size}, got {})",
+                decoded.len()
+            ));
+        }
+
+        if let Some(parent) = dst_path.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| format!("failed creating {}: {e}", parent.display()))?;
+        }
+        std::fs::write(dst_path, &decoded)
+            .map_err(|e| format!("failed writing {}: {e}", dst_path.display()))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            if let Ok(meta) = std::fs::metadata(dst_path) {
+                let mut perms = meta.permissions();
+                perms.set_mode(0o755);
+                let _ = std::fs::set_permissions(dst_path, perms);
+            }
+        }
+        return Ok(());
+    }
+
+    Err("launcher binary `InteriorDesigner.exe` not found inside AppUpdate zip archive".into())
+}
+
+async fn stage_updater_runner(
+    install_root: &Path,
+    zip_path: &Path,
+    updates_dir: &Path,
+) -> Result<PathBuf, AppError> {
+    let runner_name = if cfg!(windows) {
+        "updater-runner.exe"
+    } else {
+        "updater-runner"
+    };
+    let runner_path = updates_dir.join(runner_name);
+
+    if let Some(launcher_bin) = locate_launcher_binary(install_root) {
+        tokio::fs::copy(&launcher_bin, &runner_path)
+            .await
+            .map_err(|e| {
+                AppError::internal(format!(
+                    "failed staging updater binary to {}: {e}",
+                    runner_path.display()
+                ))
+            })?;
+    } else {
+        extract_launcher_from_zip(zip_path, &runner_path).map_err(|err| {
+            AppError::bad_request(format!(
+                "self-updater binary `InteriorDesigner.exe` not found in `{}/app` and could not be extracted from `{}`: {err}",
+                install_root.display(),
+                zip_path.display()
+            ))
+        })?;
+    }
+
+    Ok(runner_path)
+}
+
 async fn fetch_update_status_internal(
     state: &AppState,
     override_repo: Option<&str>,
@@ -219,7 +440,6 @@ async fn fetch_update_status_internal(
     let repository = resolve_update_repo(override_repo)?;
     let current_version = env!("CARGO_PKG_VERSION").to_string();
     let install_root = resolve_install_root(state);
-    let can_self_update = locate_launcher_binary(&install_root).is_some();
     let data_preserved_note = "User projects (data/projects, data/server-projects), generated 3D GLB models (data/assets/uploads/furniture-assets), and AI weights (models/) are preserved outside app/.".to_string();
 
     let api_base = std::env::var("PLANNER_UPDATE_API_BASE")
@@ -256,7 +476,9 @@ async fn fetch_update_status_internal(
             sha256_asset_url: None,
             published_at: None,
             notes: Some("No published releases found on GitHub yet.".into()),
-            can_self_update,
+            can_download: false,
+            can_self_update: false,
+            cached_zip_path: None,
             data_preserved_note,
         });
     }
@@ -283,6 +505,16 @@ async fn fetch_update_status_internal(
     let sha_asset = select_sha256_asset(&release.assets);
     let update_available = is_newer_version(&current_version, &latest_version);
 
+    let cached_zip_path = app_asset.and_then(|asset| {
+        let safe_name = sanitize_asset_filename(&asset.name);
+        let candidate = install_root.join(".cache").join("updates").join(safe_name);
+        if std::fs::metadata(&candidate).is_ok_and(|m| m.is_file() && m.len() > 0) {
+            Some(candidate.display().to_string())
+        } else {
+            None
+        }
+    });
+
     Ok(UpdateStatusResponse {
         repository,
         current_version,
@@ -294,7 +526,9 @@ async fn fetch_update_status_internal(
         sha256_asset_url: sha_asset.map(|a| a.browser_download_url.clone()),
         published_at: release.published_at,
         notes: release.body,
-        can_self_update: can_self_update && app_asset.is_some(),
+        can_download: update_available && app_asset.is_some(),
+        can_self_update: app_asset.is_some(),
+        cached_zip_path,
         data_preserved_note,
     })
 }
@@ -307,13 +541,17 @@ async fn get_update_status(
     Ok(Json(status))
 }
 
-async fn post_update_apply(
-    State(state): State<AppState>,
-    body: Option<Json<ApplyUpdateRequest>>,
-) -> Result<Json<UpdateApplyResponse>, AppError> {
-    let override_repo = body.as_ref().and_then(|b| b.repo.as_deref());
-    let status = fetch_update_status_internal(&state, override_repo).await?;
+struct DownloadedUpdateArchive {
+    target_version: String,
+    asset_name: String,
+    zip_path: PathBuf,
+    sha256_verified: bool,
+}
 
+async fn download_and_verify_update_zip(
+    status: &UpdateStatusResponse,
+    updates_dir: &Path,
+) -> Result<DownloadedUpdateArchive, AppError> {
     if !status.update_available {
         return Err(AppError::bad_request(format!(
             "application is already up to date (v{})",
@@ -321,18 +559,17 @@ async fn post_update_apply(
         )));
     }
 
-    let asset_name = status.asset_name.ok_or_else(|| {
+    let asset_name = status.asset_name.clone().ok_or_else(|| {
         AppError::bad_request(
             "latest GitHub release does not contain an InteriorDesigner-AppUpdate-*.zip asset",
         )
     })?;
     let asset_url = status
         .asset_url
+        .clone()
         .ok_or_else(|| AppError::bad_request("missing AppUpdate asset download URL"))?;
 
-    let install_root = resolve_install_root(&state);
-    let updates_dir = install_root.join(".cache").join("updates");
-    tokio::fs::create_dir_all(&updates_dir)
+    tokio::fs::create_dir_all(updates_dir)
         .await
         .map_err(|e| AppError::internal(format!("failed creating updates cache dir: {e}")))?;
 
@@ -381,47 +618,89 @@ async fn post_update_apply(
         }
     }
 
-    let safe_asset_name: String = asset_name
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.') {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
+    let safe_asset_name = sanitize_asset_filename(&asset_name);
     let zip_path = updates_dir.join(&safe_asset_name);
     tokio::fs::write(&zip_path, &zip_bytes)
         .await
         .map_err(|e| AppError::internal(format!("failed writing {}: {e}", zip_path.display())))?;
+
+    Ok(DownloadedUpdateArchive {
+        target_version: status.latest_version.clone(),
+        asset_name,
+        zip_path,
+        sha256_verified,
+    })
+}
+
+async fn post_update_download(
+    State(state): State<AppState>,
+    body: Option<Json<ApplyUpdateRequest>>,
+) -> Result<Json<UpdateDownloadResponse>, AppError> {
+    let override_repo = body.as_ref().and_then(|b| b.repo.as_deref());
+    let status = fetch_update_status_internal(&state, override_repo).await?;
+    let install_root = resolve_install_root(&state);
+    let updates_dir = install_root.join(".cache").join("updates");
+
+    let downloaded = download_and_verify_update_zip(&status, &updates_dir).await?;
+
+    Ok(Json(UpdateDownloadResponse {
+        status: "downloaded".into(),
+        target_version: downloaded.target_version.clone(),
+        asset_name: downloaded.asset_name,
+        zip_path: downloaded.zip_path.display().to_string(),
+        sha256_verified: downloaded.sha256_verified,
+        message: format!(
+            "Update v{} downloaded to {} and ready to install.",
+            downloaded.target_version,
+            downloaded.zip_path.display()
+        ),
+    }))
+}
+
+async fn post_update_apply(
+    State(state): State<AppState>,
+    body: Option<Json<ApplyUpdateRequest>>,
+) -> Result<Json<UpdateApplyResponse>, AppError> {
+    let override_repo = body.as_ref().and_then(|b| b.repo.as_deref());
+    let status = fetch_update_status_internal(&state, override_repo).await?;
+
+    if !status.update_available {
+        return Err(AppError::bad_request(format!(
+            "application is already up to date (v{})",
+            status.current_version
+        )));
+    }
+
+    let asset_name = status.asset_name.clone().ok_or_else(|| {
+        AppError::bad_request(
+            "latest GitHub release does not contain an InteriorDesigner-AppUpdate-*.zip asset",
+        )
+    })?;
+
+    let install_root = resolve_install_root(&state);
+    let updates_dir = install_root.join(".cache").join("updates");
+    tokio::fs::create_dir_all(&updates_dir)
+        .await
+        .map_err(|e| AppError::internal(format!("failed creating updates cache dir: {e}")))?;
+
+    let safe_asset_name = sanitize_asset_filename(&asset_name);
+    let cached_zip = updates_dir.join(&safe_asset_name);
+
+    let (zip_path, sha256_verified) =
+        if std::fs::metadata(&cached_zip).is_ok_and(|m| m.is_file() && m.len() > 0) {
+            info!(zip = %cached_zip.display(), "using cached AppUpdate archive");
+            (cached_zip, true)
+        } else {
+            let downloaded = download_and_verify_update_zip(&status, &updates_dir).await?;
+            (downloaded.zip_path, downloaded.sha256_verified)
+        };
 
     let dry_run = std::env::var("PLANNER_UPDATER_DRY_RUN")
         .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
         .unwrap_or(false);
 
     if !dry_run {
-        let launcher_bin = locate_launcher_binary(&install_root).ok_or_else(|| {
-            AppError::bad_request(format!(
-                "self-updater binary `InteriorDesigner.exe` not found in `{}/app` — download the update manually from GitHub Releases",
-                install_root.display()
-            ))
-        })?;
-
-        let runner_name = if cfg!(windows) {
-            "updater-runner.exe"
-        } else {
-            "updater-runner"
-        };
-        let runner_path = updates_dir.join(runner_name);
-        tokio::fs::copy(&launcher_bin, &runner_path)
-            .await
-            .map_err(|e| {
-                AppError::internal(format!(
-                    "failed staging updater binary to {}: {e}",
-                    runner_path.display()
-                ))
-            })?;
+        let runner_path = stage_updater_runner(&install_root, &zip_path, &updates_dir).await?;
 
         let server_pid = std::process::id().to_string();
         let mut cmd = Command::new(&runner_path);
@@ -479,10 +758,81 @@ mod tests {
     use crate::routes::router;
     use axum::body::{Body, to_bytes};
     use axum::http::{Request, StatusCode};
+    use flate2::Compression;
+    use flate2::write::DeflateEncoder;
+    use std::io::Write;
     use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use tokio::net::TcpListener;
     use tower::ServiceExt;
     use uuid::Uuid;
+
+    fn build_test_zip(entries: &[(&str, &[u8], bool)]) -> Vec<u8> {
+        let mut buf = Vec::new();
+        let mut cd = Vec::new();
+
+        for &(name, data, deflate) in entries {
+            let local_offset = buf.len() as u32;
+            let (method, payload) = if deflate {
+                let mut enc = DeflateEncoder::new(Vec::new(), Compression::default());
+                enc.write_all(data).unwrap();
+                (8u16, enc.finish().unwrap())
+            } else {
+                (0u16, data.to_vec())
+            };
+            let comp_len = payload.len() as u32;
+            let uncomp_len = data.len() as u32;
+            let name_bytes = name.as_bytes();
+
+            buf.extend_from_slice(b"PK\x03\x04");
+            buf.extend_from_slice(&20u16.to_le_bytes());
+            buf.extend_from_slice(&0u16.to_le_bytes());
+            buf.extend_from_slice(&method.to_le_bytes());
+            buf.extend_from_slice(&0u16.to_le_bytes());
+            buf.extend_from_slice(&0u16.to_le_bytes());
+            buf.extend_from_slice(&0u32.to_le_bytes());
+            buf.extend_from_slice(&comp_len.to_le_bytes());
+            buf.extend_from_slice(&uncomp_len.to_le_bytes());
+            buf.extend_from_slice(&(name_bytes.len() as u16).to_le_bytes());
+            buf.extend_from_slice(&0u16.to_le_bytes());
+            buf.extend_from_slice(name_bytes);
+            buf.extend_from_slice(&payload);
+
+            cd.extend_from_slice(b"PK\x01\x02");
+            cd.extend_from_slice(&20u16.to_le_bytes());
+            cd.extend_from_slice(&20u16.to_le_bytes());
+            cd.extend_from_slice(&0u16.to_le_bytes());
+            cd.extend_from_slice(&method.to_le_bytes());
+            cd.extend_from_slice(&0u16.to_le_bytes());
+            cd.extend_from_slice(&0u16.to_le_bytes());
+            cd.extend_from_slice(&0u32.to_le_bytes());
+            cd.extend_from_slice(&comp_len.to_le_bytes());
+            cd.extend_from_slice(&uncomp_len.to_le_bytes());
+            cd.extend_from_slice(&(name_bytes.len() as u16).to_le_bytes());
+            cd.extend_from_slice(&0u16.to_le_bytes());
+            cd.extend_from_slice(&0u16.to_le_bytes());
+            cd.extend_from_slice(&0u16.to_le_bytes());
+            cd.extend_from_slice(&0u16.to_le_bytes());
+            cd.extend_from_slice(&0u32.to_le_bytes());
+            cd.extend_from_slice(&local_offset.to_le_bytes());
+            cd.extend_from_slice(name_bytes);
+        }
+
+        let cd_offset = buf.len() as u32;
+        let cd_size = cd.len() as u32;
+        buf.extend_from_slice(&cd);
+
+        buf.extend_from_slice(b"PK\x05\x06");
+        buf.extend_from_slice(&0u16.to_le_bytes());
+        buf.extend_from_slice(&0u16.to_le_bytes());
+        buf.extend_from_slice(&(entries.len() as u16).to_le_bytes());
+        buf.extend_from_slice(&(entries.len() as u16).to_le_bytes());
+        buf.extend_from_slice(&cd_size.to_le_bytes());
+        buf.extend_from_slice(&cd_offset.to_le_bytes());
+        buf.extend_from_slice(&0u16.to_le_bytes());
+        buf
+    }
 
     #[test]
     fn semver_comparison_and_sha256_parsing() {
@@ -503,9 +853,41 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 *InteriorDesign
     }
 
     #[tokio::test]
-    async fn update_status_and_apply_download_with_sha256_verification() {
-        let zip_payload = b"PK\x05\x06\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00";
-        let zip_sha = compute_sha256_hex(zip_payload);
+    async fn extract_launcher_from_zip_works_without_local_launcher() {
+        let tmp = std::env::temp_dir().join(format!("planner-srv-zip-{}", Uuid::new_v4()));
+        let updates_dir = tmp.join(".cache").join("updates");
+        std::fs::create_dir_all(&updates_dir).unwrap();
+
+        let zip_bytes = build_test_zip(&[
+            ("InteriorDesigner.exe", b"zipped-launcher-binary-v2", true),
+            ("server.exe", b"zipped-server-v2", true),
+        ]);
+        let zip_path = updates_dir.join("InteriorDesigner-AppUpdate-v99.0.0-windows-x64.zip");
+        std::fs::write(&zip_path, &zip_bytes).unwrap();
+
+        // Notice `{tmp}/app/InteriorDesigner.exe` does NOT exist
+        assert!(locate_launcher_binary(&tmp).is_none());
+
+        let runner_path = stage_updater_runner(&tmp, &zip_path, &updates_dir)
+            .await
+            .unwrap();
+        assert!(runner_path.is_file());
+        assert_eq!(
+            std::fs::read(&runner_path).unwrap(),
+            b"zipped-launcher-binary-v2"
+        );
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn update_status_download_and_apply_two_step_flow() {
+        let zip_payload = Arc::new(build_test_zip(&[
+            ("InteriorDesigner.exe", b"zipped-launcher-v99", true),
+            ("server.exe", b"zipped-server-v99", true),
+        ]));
+        let zip_sha = compute_sha256_hex(&zip_payload);
+        let download_hits = Arc::new(AtomicUsize::new(0));
 
         // Start a local mock GitHub Releases server
         let listener = TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)))
@@ -515,6 +897,8 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 *InteriorDesign
         let base_url = format!("http://{mock_addr}");
         let base_url_for_mock = base_url.clone();
         let zip_sha_for_mock = zip_sha.clone();
+        let zip_payload_for_mock = zip_payload.clone();
+        let download_hits_for_mock = download_hits.clone();
 
         let mock_gh = Router::new()
             .route(
@@ -543,7 +927,14 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 *InteriorDesign
             )
             .route(
                 "/download/InteriorDesigner-AppUpdate-v99.0.0-windows-x64.zip",
-                get(move || async move { zip_payload.to_vec() }),
+                get(move || {
+                    let payload = zip_payload_for_mock.clone();
+                    let hits = download_hits_for_mock.clone();
+                    async move {
+                        hits.fetch_add(1, Ordering::SeqCst);
+                        (*payload).clone()
+                    }
+                }),
             )
             .route(
                 "/download/sha256sums.txt",
@@ -559,14 +950,9 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 *InteriorDesign
             let _ = axum::serve(listener, mock_gh).await;
         });
 
+        // Do NOT pre-install InteriorDesigner.exe in `{tmp}/app/`
         let tmp = std::env::temp_dir().join(format!("planner-srv-upd-{}", Uuid::new_v4()));
         std::fs::create_dir_all(tmp.join("app")).unwrap();
-        let launcher_name = if cfg!(windows) {
-            "InteriorDesigner.exe"
-        } else {
-            "InteriorDesigner"
-        };
-        std::fs::write(tmp.join("app").join(launcher_name), b"stub-launcher").unwrap();
 
         // Point updater to mock server & dry-run mode
         unsafe {
@@ -589,7 +975,7 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 *InteriorDesign
         let state = AppState::new(cfg).await.unwrap();
         let app = router(state);
 
-        // 1. Check update-status
+        // 1. Check update-status before downloading (no local InteriorDesigner.exe!)
         let status_resp = app
             .clone()
             .oneshot(
@@ -606,9 +992,56 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 *InteriorDesign
         let parsed_status: UpdateStatusResponse = serde_json::from_slice(&status_bytes).unwrap();
         assert!(parsed_status.update_available);
         assert_eq!(parsed_status.latest_version, "99.0.0");
+        assert!(parsed_status.can_download);
         assert!(parsed_status.can_self_update);
+        assert!(parsed_status.cached_zip_path.is_none());
 
-        // 2. Apply update (downloads zip + verifies sha256sums.txt)
+        // 2. Step 1: Download update (POST /api/system/update-download)
+        let dl_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/system/update-download")
+                    .header("content-type", "application/json")
+                    .body(Body::from("{}"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(dl_resp.status(), StatusCode::OK);
+        let dl_bytes = to_bytes(dl_resp.into_body(), usize::MAX).await.unwrap();
+        let parsed_dl: UpdateDownloadResponse = serde_json::from_slice(&dl_bytes).unwrap();
+        assert_eq!(parsed_dl.status, "downloaded");
+        assert_eq!(parsed_dl.target_version, "99.0.0");
+        assert!(parsed_dl.sha256_verified);
+        assert!(Path::new(&parsed_dl.zip_path).is_file());
+        assert_eq!(download_hits.load(Ordering::SeqCst), 1);
+
+        // 3. Subsequent GET /api/system/update-status reports cached_zip_path: Some(...)
+        let status_resp_2 = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/api/system/update-status")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(status_resp_2.status(), StatusCode::OK);
+        let status_bytes_2 = to_bytes(status_resp_2.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let parsed_status_2: UpdateStatusResponse =
+            serde_json::from_slice(&status_bytes_2).unwrap();
+        assert_eq!(
+            parsed_status_2.cached_zip_path.as_deref(),
+            Some(parsed_dl.zip_path.as_str())
+        );
+
+        // 4. Step 2: Apply update (POST /api/system/update-apply) reuses cached zip without re-downloading
         let apply_resp = app
             .oneshot(
                 Request::builder()
@@ -626,7 +1059,8 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 *InteriorDesign
         assert_eq!(parsed_apply.status, "applying");
         assert_eq!(parsed_apply.target_version, "99.0.0");
         assert!(parsed_apply.sha256_verified);
-        assert!(Path::new(&parsed_apply.zip_path).is_file());
+        assert_eq!(parsed_apply.zip_path, parsed_dl.zip_path);
+        assert_eq!(download_hits.load(Ordering::SeqCst), 1);
 
         let _ = std::fs::remove_dir_all(&tmp);
     }

@@ -25,7 +25,21 @@ pub struct UpdateStatusDto {
     #[serde(default)]
     pub can_self_update: bool,
     #[serde(default)]
+    pub can_download: bool,
+    #[serde(default)]
+    pub cached_zip_path: Option<String>,
+    #[serde(default)]
     pub data_preserved_note: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpdateDownloadDto {
+    pub status: String,
+    pub target_version: String,
+    pub asset_name: String,
+    pub zip_path: String,
+    pub sha256_verified: bool,
+    pub message: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -40,6 +54,7 @@ pub struct UpdateApplyDto {
 
 enum UpdateClientEvent {
     StatusChecked(Result<UpdateStatusDto, String>),
+    UpdateDownloaded(Result<UpdateDownloadDto, String>),
     UpdateApplied(Result<UpdateApplyDto, String>),
 }
 
@@ -47,7 +62,9 @@ enum UpdateClientEvent {
 pub struct UpdateUiState {
     pub dialog_open: bool,
     pub checking: bool,
+    pub downloading: bool,
     pub applying: bool,
+    pub downloaded_zip_path: Option<String>,
     pub repo_override: String,
     pub last_status: Option<UpdateStatusDto>,
     pub status_message: String,
@@ -64,7 +81,9 @@ impl Default for UpdateUiState {
         Self {
             dialog_open: false,
             checking: false,
+            downloading: false,
             applying: false,
+            downloaded_zip_path: None,
             repo_override: repo,
             last_status: None,
             status_message: crate::i18n::t("update.click_check"),
@@ -75,7 +94,7 @@ impl Default for UpdateUiState {
 }
 
 pub fn check_for_updates(server_url: &str, state: &mut UpdateUiState) {
-    if state.checking || state.applying {
+    if state.checking || state.downloading || state.applying {
         return;
     }
     state.checking = true;
@@ -107,13 +126,43 @@ pub fn check_for_updates(server_url: &str, state: &mut UpdateUiState) {
     });
 }
 
+pub fn download_update(server_url: &str, state: &mut UpdateUiState) {
+    if state.downloading || state.applying || state.checking {
+        return;
+    }
+    state.downloading = true;
+    state.status_is_error = false;
+    state.status_message = crate::i18n::t("update.downloading");
+
+    let url = format!(
+        "{}/api/system/update-download",
+        server_url.trim_end_matches('/')
+    );
+    let repo = state.repo_override.trim();
+    let body = serde_json::json!({
+        "repo": if repo.is_empty() { serde_json::Value::Null } else { serde_json::Value::String(repo.to_string()) }
+    })
+    .to_string();
+
+    let events = Arc::clone(&state.events);
+    spawn_update_request("POST", url, Some(body), move |res| {
+        let parsed = res.and_then(|txt| {
+            serde_json::from_str::<UpdateDownloadDto>(&txt)
+                .map_err(|e| format!("update-download parse error: {e}"))
+        });
+        if let Ok(mut g) = events.lock() {
+            g.push(UpdateClientEvent::UpdateDownloaded(parsed));
+        }
+    });
+}
+
 pub fn apply_update(server_url: &str, state: &mut UpdateUiState) {
-    if state.applying || state.checking {
+    if state.applying || state.checking || state.downloading {
         return;
     }
     state.applying = true;
     state.status_is_error = false;
-    state.status_message = crate::i18n::t("update.applying");
+    state.status_message = crate::i18n::t("update.installing");
 
     let url = format!(
         "{}/api/system/update-apply",
@@ -151,6 +200,7 @@ pub fn poll_update_events(state: &mut UpdateUiState) {
                 match res {
                     Ok(st) => {
                         state.status_is_error = false;
+                        state.downloaded_zip_path = st.cached_zip_path.clone();
                         if st.update_available {
                             state.status_message = crate::i18n::t_args(
                                 "update.available",
@@ -167,6 +217,21 @@ pub fn poll_update_events(state: &mut UpdateUiState) {
                             );
                         }
                         state.last_status = Some(st);
+                    }
+                    Err(err) => {
+                        state.status_is_error = true;
+                        state.status_message = err;
+                    }
+                }
+            }
+            UpdateClientEvent::UpdateDownloaded(res) => {
+                state.downloading = false;
+                match res {
+                    Ok(dto) => {
+                        state.status_is_error = false;
+                        state.downloaded_zip_path = Some(dto.zip_path.clone());
+                        state.status_message =
+                            crate::i18n::t_fmt("update.downloaded", "path", &dto.zip_path);
                     }
                     Err(err) => {
                         state.status_is_error = true;

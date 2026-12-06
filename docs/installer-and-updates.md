@@ -123,9 +123,12 @@ Because `stabilityai/stable-fast-3d` weights are gated on Hugging Face under the
 
 ### How the In-App Updater Works
 1. **Check (`GET /api/system/update-status`)**:
-   - Queries the GitHub Releases API (`/repos/{owner}/{repo}/releases/latest`, overridable via `PLANNER_UPDATE_REPO` or `PLANNER_UPDATE_MANIFEST_URL`).
-   - Compares the latest release version against the running `CARGO_PKG_VERSION` and locates the `InteriorDesigner-AppUpdate-vX.Y.Z-windows-x64.zip` asset and `sha256sums.txt`.
-2. **Download & Verify (`POST /api/system/update-apply`)**:
+   - Queries the GitHub Releases API (`/repos/{owner}/{repo}/releases/latest`, overridable via `PLANNER_UPDATE_REPO`).
+   - Compares the latest release version against the running `CARGO_PKG_VERSION`, locates the `InteriorDesigner-AppUpdate-vX.Y.Z-windows-x64.zip` asset and `sha256sums.txt`, and reports `can_download`, `can_self_update`, and `cached_zip_path` (if the archive was already downloaded to `.cache/updates/`).
+2. **Step 1 — Download & Verify (`POST /api/system/update-download`)**:
    - Downloads the update archive into `%LOCALAPPDATA%\InteriorDesigner\.cache\updates\`.
-   - Verifies the SHA-256 digest against `sha256sums.txt` when present.
-   - Spawns the self-updater process to atomically back up `app/` to `app.bak/`, extract the new `app/` binaries, leaves `data/` and `models/` completely untouched, and restarts `InteriorDesigner.exe`.
+   - Verifies the SHA-256 digest against `sha256sums.txt` when present and keeps the verified `.zip` in cache ready for installation without stopping the running editor or server.
+3. **Step 2 — Install & Restart (`POST /api/system/update-apply`)**:
+   - Reuses the cached `.zip` in `%LOCALAPPDATA%\InteriorDesigner\.cache\updates\` (or downloads and verifies it if not yet cached).
+   - Stages `updater-runner.exe` from `{install_root}\app\InteriorDesigner.exe`, or extracts `InteriorDesigner.exe` directly from the downloaded `AppUpdate.zip` if the local launcher binary is missing.
+   - Spawns `updater-runner.exe --apply-update` to atomically back up `app/` to `app.bak/`, extract the new `app/` binaries, leave `data/` and `models/` completely untouched, and restart `InteriorDesigner.exe`.

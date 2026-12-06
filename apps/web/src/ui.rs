@@ -524,7 +524,11 @@ pub fn draw_shell(
     if persist.updater.dialog_open {
         let mut open = persist.updater.dialog_open;
         let mut trigger_check = false;
+        let mut trigger_download = false;
         let mut trigger_apply = false;
+        let busy = persist.updater.checking
+            || persist.updater.downloading
+            || persist.updater.applying;
         egui::Window::new(crate::i18n::t("dialog.updates_title"))
             .open(&mut open)
             .collapsible(false)
@@ -540,7 +544,6 @@ pub fn draw_shell(
                 ui.horizontal(|ui| {
                     ui.label(crate::i18n::t("dialog.github_repo"));
                     ui.text_edit_singleline(&mut persist.updater.repo_override);
-                    let busy = persist.updater.checking || persist.updater.applying;
                     if ui
                         .add_enabled(!busy, egui::Button::new(crate::i18n::t("dialog.check_updates")))
                         .clicked()
@@ -569,6 +572,9 @@ pub fn draw_shell(
                     if let Some(asset) = &st.asset_name {
                         ui.weak(t_fmt("dialog.update_package", "asset", asset));
                     }
+                    if let Some(ref zip_path) = persist.updater.downloaded_zip_path {
+                        ui.weak(t_fmt("dialog.update_saved_at", "path", zip_path));
+                    }
                     if let Some(notes) = &st.notes
                         && !notes.trim().is_empty()
                     {
@@ -581,25 +587,35 @@ pub fn draw_shell(
                     }
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
-                        let can_apply = st.update_available
-                            && st.can_self_update
-                            && !persist.updater.applying
-                            && !persist.updater.checking;
-                        if ui
-                            .add_enabled(
-                                can_apply,
-                                egui::Button::new(t_fmt(
-                                    "dialog.download_install",
-                                    "version",
-                                    &st.latest_version,
-                                )),
-                            )
-                            .on_hover_text(
-                                crate::i18n::t("dialog.download_install_hint"),
-                            )
-                            .clicked()
-                        {
-                            trigger_apply = true;
+                        if persist.updater.downloaded_zip_path.is_some() {
+                            if ui
+                                .add_enabled(
+                                    !busy,
+                                    egui::Button::new(crate::i18n::t("dialog.install_update")),
+                                )
+                                .on_hover_text(crate::i18n::t("dialog.install_update_hint"))
+                                .clicked()
+                            {
+                                trigger_apply = true;
+                            }
+                        } else {
+                            let can_download = st.update_available
+                                && (st.can_download || st.asset_name.is_some())
+                                && !busy;
+                            if ui
+                                .add_enabled(
+                                    can_download,
+                                    egui::Button::new(t_fmt(
+                                        "dialog.download_update",
+                                        "version",
+                                        &st.latest_version,
+                                    )),
+                                )
+                                .on_hover_text(crate::i18n::t("dialog.download_update_hint"))
+                                .clicked()
+                            {
+                                trigger_download = true;
+                            }
                         }
                         if let Some(url) = &st.release_url {
                             ui.hyperlink_to(crate::i18n::t("dialog.view_on_github"), url);
@@ -611,6 +627,10 @@ pub fn draw_shell(
         if trigger_check {
             let srv = persist.server_url.clone();
             crate::update_client::check_for_updates(&srv, &mut persist.updater);
+        }
+        if trigger_download {
+            let srv = persist.server_url.clone();
+            crate::update_client::download_update(&srv, &mut persist.updater);
         }
         if trigger_apply {
             save_local(&mut workspace, &mut persist, focus, None);
