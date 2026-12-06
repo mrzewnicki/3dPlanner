@@ -167,9 +167,13 @@ if ($Publish) {
             $Assets += $inst.FullName
         }
 
-        # Check if GitHub Release already exists
+        # Check if GitHub Release already exists (stderr "not found" must not trip Stop)
+        $PrevEap = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
         & gh release view $TagName *> $null
-        if ($LASTEXITCODE -eq 0) {
+        $ReleaseExists = ($LASTEXITCODE -eq 0)
+        $ErrorActionPreference = $PrevEap
+        if ($ReleaseExists) {
             Write-Host "  -> GitHub Release $TagName already exists; uploading assets with --clobber..." -ForegroundColor Cyan
             & gh release upload $TagName @Assets --clobber
             if ($LASTEXITCODE -ne 0) {
