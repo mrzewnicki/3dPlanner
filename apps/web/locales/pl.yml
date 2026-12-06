@@ -1,0 +1,590 @@
+_version: 1
+ai.advanced: Zaawansowane opcje generowania
+ai.analyze_photo: Analizuj zdjęcie...
+ai.analyze_photo_hint: Prześlij zdjęcie mebla do analizy GPT vision
+ai.approve_library: Zatwierdź do biblioteki
+ai.approve_place: Zatwierdź i umieść
+ai.auto_bg: Automatyczne usuwanie tła
+ai.back: < Wstecz
+ai.back_local3d: < Wróć do Local 3D
+ai.brand: Marka
+ai.brand_url: "Marka: %{brand} · URL: %{url}"
+ai.cancel_gen: Anuluj generowanie
+ai.category_fmt: "Kategoria: %{cat}"
+ai.checking: Sprawdzanie lokalnego GPU i gotowości modelu...
+ai.choose_photo: Wybierz zdjęcie...
+ai.choose_photo_hint: "Wybierz lokalne zdjęcie PNG, JPG lub WebP pojedynczego mebla"
+ai.create_manual: Utwórz definicję ręczną
+ai.depth_m: Głębokość (m)
+ai.depth_z: Głębokość (Z m)
+ai.description: Opis
+ai.discard: Odrzuć
+ai.emdash: —
+ai.fg_ratio: Współczynnik wypełnienia pierwszego planu
+ai.generate: Generuj model 3D (lokalne GPU)
+ai.generate_step2: "Wygeneruj model w kroku 2 — okno podglądu na obrotnicy otworzy się, gdy będzie gotowy."
+ai.generated_title: Wygenerowany model 3D
+ai.generation: Generowanie
+ai.gpt_photo: Analiza zdjęcia GPT
+ai.gpt_photo_hint: "Prześlij zdjęcie mebla — OpenAI vision uzupełni nazwę, kategorię i wymiary."
+ai.gpu: "GPU: %{name} (%{mb} MB, %{vram}) · %{state}"
+ai.grid_128: 128³ (Szybko)
+ai.grid_196: 196³ (Zrównoważone)
+ai.grid_256: 256³ (Wysoki detal)
+ai.height_m: Wysokość (m)
+ai.height_y: Wysokość (Y m)
+ai.image_gpt: "Obraz: %{name} (z analizy GPT)"
+ai.image_gpt_available: "Obraz: zdjęcie z GPT dostępne — użyte przy przekazaniu"
+ai.image_name: "Obraz: %{name}"
+ai.image_none: "Obraz: brak — wybierz zdjęcie lub zaimportuj URL w kroku 1"
+ai.image_url: "Obraz: URL produktu #%{n}"
+ai.import_url: Import z URL
+ai.import_url_hint: "POST /api/furniture/from-url (metadane, wymiary i obrazy produktu)"
+ai.input_image: Obraz wejściowy
+ai.install_verify: Zainstaluj / Zweryfikuj model
+ai.installed: "[OK] Zainstalowano"
+ai.local3d: Generowanie Local 3D
+ai.manual_hint: Edytuj pola po GPT / URL albo utwórz definicję proceduralną ręcznie.
+ai.manual_review: Ręczna weryfikacja
+ai.mesh_grid: "Siatka: %{n}³"
+ai.model_setup: Wagi modelu i konfiguracja offline
+ai.model_stats: "Model: %{name} (%{kind}) · %{tris} tris, %{verts} verts"
+ai.next: Dalej
+ai.next_local3d: "Dalej: Local 3D"
+ai.next_preview: "Dalej: Podgląd"
+ai.no_pending: "Brak oczekującej definicji — najpierw import, analiza lub ręczne utworzenie"
+ai.no_preview: Brak podglądu 3D.
+ai.norm_bounds: "Znormalizowane granice: %{w} × %{h} × %{d} m  (pochodzenie: %{prov})"
+ai.not_installed: "[ ] Nie zainstalowano"
+ai.open_preview: Otwórz okno podglądu
+ai.place_procedural: Umieść wynik proceduralny
+ai.place_procedural_hint: Dodaje oczekującą definicję proceduralną do katalogu i pokoju
+ai.placed: Umieszczono mebel AI/ręczny
+ai.prepared: Przygotowano ze Źródła i GPT
+ai.preview_ready: Podgląd 3D gotowy — przejrzyj w oknie
+ai.preview_stats: "%{name} · %{tris} tris · %{w}×%{h}×%{d} m"
+ai.product_image_n: "Obraz produktu #%{n}"
+ai.product_url: Import URL produktu
+ai.product_url_hint: "Pobiera obrazy produktu, markę i wymiary dla Local 3D."
+ai.proportion_note: "Uwaga: proporcje siatki AI różnią się o %{pct}% od docelowego W×D. Użyj Exact W × H × D w opcjach zaawansowanych w kroku 2, jeśli potrzebujesz dokładnego dopasowania."
+ai.ready_offline: Gotowe (Offline)
+ai.ref_photo_kept: "Zdjęcie referencyjne zachowane dla Local 3D: %{name}"
+ai.refresh: Odśwież
+ai.remesh: "Remesh: %{mode}"
+ai.remesh_none: brak (surowa izopowierzchnia)
+ai.remesh_quad: czworokąty (dominant)
+ai.remesh_tri: trójkąty (izotropowe)
+ai.setup_needed: Wymagana konfiguracja
+ai.step1: 1 · Źródło i GPT
+ai.step1_hint: "Przygotuj metadane przez analizę GPT, URL produktu lub pola ręczne przed lokalną siatką."
+ai.step2: 2 · Local 3D
+ai.step2_hint: "Wygeneruj teksturowany GLB na lokalnym GPU z przygotowaną nazwą, wymiarami i obrazem."
+ai.step3: 3 · Podgląd
+ai.step3_hint: "Przejrzyj wygenerowaną siatkę w oknie podglądu, potem zatwierdź lub odrzuć."
+ai.target_dims: Docelowe wymiary fizyczne (m)
+ai.target_height: Docelowa wysokość (Y m)
+ai.tex_1024: 1024px (Domyślnie)
+ai.tex_2048: 2048px (Wysoka)
+ai.tex_512: 512px (Szybko)
+ai.tex_px: "Tekstura %{n}px"
+ai.turntable: Obrót na obrotnicy
+ai.unscaled_bounds: Używa nieskalowanych natywnych granic z modelu AI.
+ai.use_url_image: "Użyj obrazu z zaimportowanego URL (znaleziono %{n})"
+ai.width_depth_scale: Szerokość i głębokość skalują się proporcjonalnie z siatki AI.
+ai.width_m: Szerokość (m)
+ai.width_x: Szerokość (X m)
+ai.yaw: Odchylenie
+ai_status.analyze_failed: "Analiza nie powiodła się: %{err}"
+ai_status.analyze_polling: "Analiza rozpoczęta (provider=%{provider}) — odpytywanie…"
+ai_status.analyze_started: Analiza rozpoczęta — łączenie z serwerem…
+ai_status.choose_floor: Wybierz obraz rzutu…
+ai_status.choose_furniture: Wybierz zdjęcie mebla…
+ai_status.custom_piece: Element własny
+ai_status.fetching: Pobieranie strony produktu…
+ai_status.furniture_analyze_failed: "Analiza mebla nie powiodła się: %{err}"
+ai_status.furniture_ready: "Meble gotowe (%{name}) — kontynuuj do Local 3D lub Umieść proceduralnie"
+ai_status.furniture_started: "Analiza mebla rozpoczęta (%{provider}) — zdjęcie zachowane dla Local 3D"
+ai_status.import_failed: "Import nie powiódł się (%{err}). Uzupełnij pola i Utwórz definicję ręczną."
+ai_status.imported_gaps: "Zaimportowano z lukami — sprawdź pola, potem Local 3D"
+ai_status.manual_local: Definicja ręczna gotowa (lokalnie) — kontynuuj do Local 3D lub Umieść proceduralnie
+ai_status.manual_ready: Definicja ręczna gotowa — kontynuuj do Local 3D lub Umieść proceduralnie
+ai_status.no_image: Nie wybrano obrazu
+ai_status.no_preview: Brak analizy rzutu do podglądu — najpierw Prześlij → Analizuj
+ai_status.no_rooms_map: Propozycja nie ma pokoi do zmapowania
+ai_status.paste_url: Najpierw wklej URL produktu
+ai_status.preview_failed: "Podgląd nie powiódł się: %{err}"
+ai_status.previewed: Podgląd z serwera wczytany do sceny — przejrzyj Układ
+ai_status.product_imported: Produkt zaimportowany — kontynuuj do Local 3D lub Umieść proceduralnie
+ai_status.upload_begin: "Prześlij obraz rzutu, aby zacząć"
+ai_status.upload_failed: "Przesyłanie nie powiodło się: %{err}"
+ai_status.upload_plan_first: Najpierw prześlij rzut
+ai_status.uploaded: "Przesłano %{filename}"
+ai_status.uploading: "Przesyłanie %{filename}…"
+calc.add_door: + Drzwi
+calc.add_niche: + Wnęka
+calc.add_vertex: + Dodaj narożnik
+calc.add_window: + Okno
+calc.area_m2: Powierzchnia (m²)
+calc.arm_width: "Szer. ramienia:"
+calc.base_height: "Wys. podstawy:"
+calc.beam_height: "Wys. belki:"
+calc.bottom_base: "Podstawa dolna:"
+calc.center_origin: Wyśrodkuj początek
+calc.center_origin_hint: Umieść początek siatki w środku powierzchni
+calc.cut_density_warn: ⚠ Strefa dużego zagęszczenia docinek
+calc.detach: Odłącz jako własną
+calc.detach_hint: "Zachowaj obecny kształt i wymiary, ale przełącz w tryb niezależnej powierzchni poza projektem."
+calc.drag_corners: "Przeciągaj narożniki na płótnie lub edytuj punkty:"
+calc.element_label: "Element:"
+calc.fit_view: Dopasuj widok
+calc.fit_view_hint: Wyśrodkuj i dopasuj powiększenie do powierzchni
+calc.from_room: 🏠 Z pokoju projektu
+calc.from_room_hint: "Wczytaj rzeczywistą ścianę, podłogę lub sufit z pokoju w projekcie wraz z jej oknami i drzwiami."
+calc.grout: "Szerokość fugi:"
+calc.grout_hint: Szerokość spoiny (fugi) w milimetrach
+calc.height: "Wysokość:"
+calc.height_y: "Wysokość (Y):"
+calc.left_arm: "Lewe ramię:"
+calc.leg_width: "Szer. nogi:"
+calc.manual_hint: "Niezależna powierzchnia spoza projektu — możesz wybrać dowolny preset kształtu (L, U, T, trapez, koło) lub narysować własny wielokąt."
+calc.manual_mode: ✎ Wpisana ręcznie
+calc.matches_project: Zgodna z wymiarami pokoju w projekcie
+calc.mode_manual: "Tryb: Własna powierzchnia (poza projektem)"
+calc.modified_local: Zmodyfikowano lokalnie w kalkulatorze
+calc.no_rooms_hint: Brak pokoi w projekcie — dodaj pokój w zakładce Layout.
+calc.offcut_heading: Odzysk odpadów i zakup
+calc.offset: "Przesunięcie:"
+calc.offset_half: 1/2
+calc.offset_half_hint: Przesunięcie co drugiego rzędu o połowę długości płytki
+calc.offset_third: 1/3
+calc.offset_third_hint: Przesunięcie kolejnych rzędów o 1/3 długości płytki
+calc.offset_x_hint: Poziome przesunięcie siatki startowej (w cm)
+calc.offset_xy: "Offset X / Y:"
+calc.offset_y_hint: Pionowe przesunięcie siatki startowej (w cm)
+calc.opening_h_hint: Wysokość otworu (m)
+calc.opening_w_hint: Szerokość otworu (m)
+calc.openings_n: "Otwory (%{n})"
+calc.pack_hint: Liczba sztuk w jednym opakowaniu handlowym
+calc.pack_size: "Sztuk w paczce:"
+calc.pattern.bond: Mijanka (cegła)
+calc.pattern.diamond: Romb 45°
+calc.pattern.grid: Siatka (prosto)
+calc.pattern.herringbone: Jodełka
+calc.pattern.hex: Sześciokąt (plaster miodu)
+calc.pattern_grout: "Wzór, fuga i pozycjonowanie siatki"
+calc.pattern_label: "Wzór ułożenia:"
+calc.preset.circle: Koło
+calc.preset.custom: Wielokąt własny
+calc.preset.l: Kształt L
+calc.preset.rect: Prostokąt (Domyślny)
+calc.preset.square: Kwadrat
+calc.preset.t: Kształt T
+calc.preset.trap: Trapez / Skos
+calc.preset.u: Kształt U
+calc.quick_pick: "Szybki wybór:"
+calc.radius: "Promień:"
+calc.remove_opening: Usuń otwór
+calc.remove_vertex: Usuń narożnik
+calc.reset_origin: Resetuj początek
+calc.reset_origin_hint: Wyzeruj offset początku siatki
+calc.restore: ↺ Przywróć z projektu
+calc.restore_hint: Cofnij ręczne zmiany i wczytaj ponownie oryginalne wymiary oraz otwory tej ściany/podłogi z pokoju.
+calc.results: Wyniki
+calc.reuse_hint: Staraj się układać pozostałe docinki zanim przetniesz nową pełną płytkę
+calc.reuse_offcuts: Użyj ponownie uciętych fragmentów
+calc.right_arm: "Prawe ramię:"
+calc.room_label: "Pokój:"
+calc.rotation: "Kąt obrotu siatki:"
+calc.rotation_hint: Obrót całej siatki płytek w stopniach
+calc.row_offset: "Przesunięcie rzędów:"
+calc.segments: "Segmenty:"
+calc.shape: "Kształt:"
+calc.show_cuts: Docinki
+calc.show_dims: Wymiary krawędzi
+calc.show_full: Pełne płytki
+calc.show_grid: Siatka metryczna
+calc.show_grout: Fugi
+calc.show_tiles: Pokaż układ płytek
+calc.side: "Bok:"
+calc.standalone_name: Własna powierzchnia (poza projektem)
+calc.surface_heading: 1. Powierzchnia
+calc.tile.hex: Sześciokąt
+calc.tile.rect: Prostokąt
+calc.tile.square: Kwadrat
+calc.tile_demand: Zapotrzebowanie na Płytki
+calc.tile_flat: "Rozmiar (bok-bok):"
+calc.tile_flat_hint: Średnica wpisana (od boku do boku) w centymetrach
+calc.tile_format: Format i kształt płytki
+calc.tile_height: "Wysokość:"
+calc.tile_height_hint: Wysokość płytki w centymetrach
+calc.tile_shape: "Kształt:"
+calc.tile_side: "Bok płytki:"
+calc.tile_side_hint: Długość boku płytki w centymetrach
+calc.tile_width: "Szerokość:"
+calc.tile_width_hint: Szerokość płytki w centymetrach
+calc.tiles_heading: 2. Płytki i Układanie
+calc.to_polygon: Przekształć w wielokąt
+calc.to_polygon_hint: Przekształć kształt w wielokąt ze swobodnymi narożnikami
+calc.tool.add: Dodaj punkt na krawędzi
+calc.tool.add_tip: "Kliknij na dowolną krawędź powierzchni, aby podzielić ją i dodać nowy narożnik."
+calc.tool.cutout: Rysuj otwór (wycięcie)
+calc.tool.cutout_tip: "Przeciągnij prostokąt wewnątrz powierzchni, aby wyciąć otwór (np. okno, drzwi, wnękę)."
+calc.tool.move: Przesuń narożnik / otwór
+calc.tool.move_tip: Przeciągnij wierzchołek wielokąta lub prostokąt otworu (drzwi/okna/wnęki) na płótnie 2D.
+calc.tool.pan: Przesuwaj widok (Pan)
+calc.tool.pan_tip: "Przeciągnij lewym przyciskiem myszy (lub kółkiem/prawym przyciskiem), aby przesuwać widok."
+calc.top_edge: "Krawędź górna:"
+calc.top_width: "Szerokość góry:"
+calc.total_height: "Wysokość całk.:"
+calc.total_width: "Szerokość całk.:"
+calc.view_2d: Widok 2D
+calc.waste_hint: Procentowy zapas doliczany do zamówienia
+calc.waste_margin: "Zapas zakupowy:"
+calc.width_x: "Szerokość (X):"
+calc.zoom_in: Przybliż
+calc.zoom_out: Oddal
+cardinal.east: Wschód
+cardinal.north: Północ
+cardinal.south: Południe
+cardinal.west: Zachód
+cutout.door: Drzwi
+cutout.niche: Wnęka
+cutout.window: Okno
+decorate.apply_all_walls: Zastosuj do wszystkich ścian
+decorate.apply_all_walls_hint: Skopiuj kolor i teksturę tej ściany na wszystkie ściany wybranego pokoju
+decorate.clear_texture: Wyczyść teksturę
+decorate.color: Kolor
+decorate.custom_texture: Własna tekstura
+decorate.edit_below: Edytuj kolor i teksturę w lewym dolnym panelu.
+decorate.heading: Wykończenie
+decorate.hint: "Wybierz powierzchnię pokoju, potem edytuj wykończenie poniżej."
+decorate.no_rooms: Brak pokoi — wróć do Układu.
+decorate.none: Brak
+decorate.pick_surface: Kliknij powierzchnię w widoku lub wybierz z listy.
+decorate.select_room: Wybierz pokój.
+decorate.select_surface_ctx: "Wybierz powierzchnię, aby zobaczyć kontekst."
+decorate.show_ceilings: Pokaż sufity
+decorate.show_ceilings_hint: Przełącz siatki sufitów — włącz przy malowaniu sufitów
+decorate.surface: Powierzchnia
+decorate.surface_finish: Wykończenie powierzchni
+decorate.surfaces: Powierzchnie
+decorate.texture_id: "Tekstura: %{id}"
+decorate.texture_preset: Preset tekstury
+decorate.upload: Prześlij...
+decorate.upload_hint: Tekstura PNG lub JPG dla tej powierzchni
+dialog.ai_import_title: AI / import
+dialog.cancel: Anuluj
+dialog.cannot_undo: Tej operacji nie można cofnąć.
+dialog.check_updates: Sprawdź aktualizacje
+dialog.close: Zamknij
+dialog.delete: Usuń
+dialog.delete_project_title: Usunąć projekt?
+dialog.download_install: "Pobierz i zainstaluj v%{version} (bezpieczna aktualizacja)"
+dialog.download_install_hint: "Zapisuje bieżący projekt, pobiera AppUpdate.zip, weryfikuje SHA-256, aktualizuje app/ i restartuje Interior Designer."
+dialog.furniture_library_title: Biblioteka mebli
+dialog.github_repo: "Repozytorium GitHub:"
+dialog.installed_version: "Zainstalowana wersja: v%{version}"
+dialog.latest_release: "Najnowsze wydanie: v%{version}"
+dialog.this_project: ten projekt
+dialog.update_package: "Pakiet aktualizacji: %{asset}"
+dialog.updates_guarantee: "Gwarancja: Aktualizacje zastępują tylko binaria i skrypty w `app/`. Zapisane projekty (`data/projects`, `data/server-projects`), wygenerowane modele GLB (`data/assets/uploads/furniture-assets`) oraz wagi AI (`models/`) nigdy nie są nadpisywane."
+dialog.updates_title: Aktualizacje aplikacji (GitHub Releases)
+dialog.view_on_github: Zobacz na GitHub
+export.file: "Plik: %{name}"
+export.furniture_n: "Egzemplarze mebli: %{n}"
+export.furniture_off: "Meble: pominięte"
+export.furniture_on: "Meble: uwzględnione"
+export.generate: Generuj PDF
+export.generating: Generowanie…
+export.heading: Eksport
+export.help: Pomoc
+export.help_blueprint: Widok Blueprint — przechwytuje widok 2D blueprint jako obraz.
+export.help_furniture: Obrysy mebli są opcjonalne w obu trybach.
+export.help_paper: A3 daje więcej miejsca na duże układy; A4 pasuje do pojedynczych pokoi.
+export.help_vector: Plan wektorowy — ostre linie z danych pokoi (najlepszy do druku).
+export.hint: Wygeneruj drukowalny PDF rzutu.
+export.include_furniture: Uwzględnij meble
+export.landscape: Orientacja pozioma.
+export.last: Ostatni eksport
+export.mode_fmt: "Tryb: %{mode}"
+export.mode_label: Tryb
+export.paper: Papier
+export.paper_fmt: "Papier: %{paper} poziomo"
+export.print_mode.blueprint: Przechwyt Blueprint
+export.print_mode.vector: Plan wektorowy
+export.readiness: Gotowość
+export.rooms: "Pokoje: %{n}"
+export.scale: "Skala: 1:%{scale}"
+export.status.camera: Kamera niedostępna
+export.status.capture_failed: "Przechwyt canvas nie powiódł się: %{err}"
+export.status.capturing: Przechwytywanie widoku…
+export.status.crop_failed: "Przycinanie nie powiodło się: %{err}"
+export.status.download_failed: "Pobieranie nie powiodło się: %{err}"
+export.status.encoding: Kodowanie PDF…
+export.status.generating: Generowanie PDF…
+export.status.need_room: Dodaj co najmniej jeden pokój przed eksportem
+export.status.pdf_failed: "PDF nie powiódł się: %{err}"
+export.status.preparing: Przygotowanie widoku blueprint…
+export.status.saved: "Zapisano %{filename} (1:%{scale})"
+export.status.window: Okno niedostępne
+export.walls: "Ściany planu: %{n}"
+furnish.actions_hint: Ctrl+D duplikuj · Delete usuń · Strzałki przesuwają
+furnish.ai_btn: AI / import...
+furnish.ai_hint: "Otwórz analizę zdjęcia, import URL i ręczne narzędzia mebli"
+furnish.alignment_lines: Linie wyrównania mebli
+furnish.alignment_lines_hint: "Pokaż linie wyrównania, gdy krawędzie mebli się zgrają"
+furnish.all: Wszystkie
+furnish.category: Kategoria
+furnish.clear_search: Wyczyść wyszukiwanie
+furnish.create_room_first: Najpierw utwórz pokój w Układzie.
+furnish.delete_key: Delete / Backspace
+furnish.dims_regen: Wymiary (metry) — regeneruje siatkę
+furnish.duplicate: Duplikuj
+furnish.furniture: Meble
+furnish.heading: Urządzanie
+furnish.hint_arrows: Strzałki przesuwają · Q/E obrót 90°
+furnish.hint_ctrl: Ctrl+scroll obrót · Ctrl+D duplikuj
+furnish.hint_lmb: LPM wybór · Shift+LPM multi
+furnish.id: "ID: %{id}"
+furnish.in_room: W tym pokoju
+furnish.items_count: "%{n} pozycji — własne wpisy można usunąć"
+furnish.library_btn: Biblioteka mebli...
+furnish.library_hint: "Przeglądaj, wyszukuj i filtruj katalog do rozmieszczania"
+furnish.measurement_guides: Linijki pomiarowe
+furnish.measurement_guides_hint: Pokaż linijki odległości podczas ustawiania lub przesuwania mebli
+furnish.missing: Brak wybranego mebla.
+furnish.multi_hint: "Przeciągnij w widoku, aby przesunąć razem. Inspektor edytuje element główny."
+furnish.multi_selected: "Zaznaczono %{n} elementów"
+furnish.no_match: Żadne meble nie pasują do wyszukiwania/filtra.
+furnish.none_placed: Brak ustawionych mebli.
+furnish.outside: Poza pokojami
+furnish.place_hint: "Kliknij element, aby go umieścić, potem przeciągnij do pokoju."
+furnish.remove: Usuń
+furnish.remove_hint: Usuń z biblioteki i usuń rozmieszczone egzemplarze
+furnish.room_boundary_guides: Linijki granic pokoju (przerywane)
+furnish.room_boundary_guides_hint: Pokaż przerywane linijki do matematycznych krawędzi pokoju / open-space
+furnish.room_name: "Pokój: %{name}"
+furnish.rot_hint: Q / E · Ctrl+scroll (Shift = precyzyjniej)
+furnish.rot_m90: ↺ −90°
+furnish.rot_p90: ↻ +90°
+furnish.search: Szukaj
+furnish.search_hint: "Nazwa, marka, id..."
+furnish.select_furniture: Wybierz mebel w widoku lub na liście.
+furnish.suffix_custom: " · własne"
+furnish.suffix_glb: " · 3D GLB"
+furnish.transform: Transformacja
+furnish.yaw: Odchylenie °
+furniture.bathroom: Łazienka
+furniture.desk: Biurko
+furniture.kitchen: Kuchnia
+furniture.media: Media
+furniture.seating: Siedzenia
+furniture.sleeping: Spanie
+furniture.storage: Przechowywanie
+furniture.table: Stół
+image3d.model.sf3d: Stable Fast 3D (Primary PBR)
+image3d.model.triposr: TripoSR (MIT Fallback)
+image3d.scale.exact: Exact W × H × D box
+image3d.scale.raw: Surowa znormalizowana siatka
+image3d.scale.uniform: Jednolite dopasowanie (zachowaj proporcje)
+image3d.status.approved_library: "Zatwierdzono `%{name}` do Biblioteki mebli."
+image3d.status.approved_placed: "Zatwierdzono `%{name}` do biblioteki i umieszczono w pokoju."
+image3d.status.approving: Zatwierdzanie i normalizacja assetu 3D do Biblioteki mebli…
+image3d.status.discarded: Odrzucono niezatwierdzony podgląd 3D.
+image3d.status.installing: "Instalowanie/weryfikacja wag %{model}…"
+image3d.status.need_image: Najpierw wybierz lokalne zdjęcie mebla lub wyodrębniony obraz produktu.
+image3d.status.photo_loaded: Wczytano zdjęcie — ustaw wymiary i kliknij Generuj model 3D.
+image3d.status.photo_selected: Wybrano zdjęcie — ustaw wymiary i kliknij Generuj model 3D.
+image3d.status.read_failed: "Nie udało się odczytać zdjęcia: %{err}"
+image3d.status.select: "Wybierz zdjęcie mebla lub obraz produktu, aby wygenerować model 3D."
+image3d.status.submitting: Wysyłanie lokalnego zadania generowania 3D…
+io.autosave_failed: "Autozapis nie powiódł się: %{err}"
+io.autosaved: "Autozapis → %{path}"
+io.created_server: "Utworzono na serwerze (%{id})"
+io.delete_failed: "Usuwanie nie powiodło się: %{err}"
+io.deleted: "Usunięto %{path}"
+io.load_failed: "Wczytywanie nie powiodło się: %{err}"
+io.load_validation: "Walidacja wczytania nie powiodła się: %{err}"
+io.loaded: "Wczytano ← %{path}"
+io.loaded_server: "Wczytano z serwera (%{id})"
+io.loading_server: "Wczytywanie z serwera (%{id})…"
+io.open_dialog: Otwórz projekt
+io.project_filter: Projekt Space Designer
+io.save_dialog: Zapisz projekt
+io.save_failed: "Zapis nie powiódł się: %{err}"
+io.saved_local: "Zapisano lokalnie → %{path}"
+io.saved_server: "Zapisano na serwer (%{id})"
+io.saving_server: "Zapisywanie na serwer (%{id})…"
+io.server_load_failed: "Wczytywanie z serwera nie powiodło się: %{err}"
+io.server_load_validation: "Walidacja wczytania z serwera nie powiodła się: %{err}"
+io.server_save_failed: "Zapis na serwer nie powiódł się: %{err}"
+io.server_unreachable: "serwer niedostępny (%{err}) — użyj lokalnego Zapisz"
+journey.click_look: Kliknij widok — rozglądanie
+journey.click_to_look: "Kliknij widok, aby się rozglądać"
+journey.controls: Sterowanie
+journey.esc_look: Esc — zwolnij mysz
+journey.eye_height: "Wysokość oka: %{cm} cm"
+journey.eye_hint: Wysokość oka kamery odpowiada wzrostowi (domyślnie 160 cm).
+journey.heading: Spacer
+journey.intro: Spaceruj po projekcie jak osoba. Ściany i meble blokują ruch; drzwi są przechodnie.
+journey.look_hint: "Kliknij widok, aby się rozglądać. Escape zwalnia mysz."
+journey.looking: Rozglądanie (Esc zwalnia)
+journey.no_editor: Brak edytora w Spacerze — użyj Układu / Urządzania.
+journey.no_rooms: Brak pokoi do odrodzenia.
+journey.no_toggles: Brak przełączników widoczności w tej zakładce.
+journey.person_height: Wzrost osoby
+journey.position: "Pozycja: (%{x}, %{z})"
+journey.respawn: Odrodź
+journey.respawn_hint: Wróć do środka wybranego (lub pierwszego) pokoju
+journey.room: "Pokój: %{name}"
+journey.room_none: "Pokój: —"
+journey.shift: Shift — bieg
+journey.spawn_room: "Pokój startowy: %{name}"
+journey.wasd: WASD — chodzenie
+layout.add_door: Dodaj drzwi
+layout.add_window: Dodaj okno
+layout.blueprint: Blueprint
+layout.blueprint_hint: "Klasyczny blueprint: pruski błękit, linie, wymiary"
+layout.create_room: ＋ Utwórz pokój
+layout.depth_z: Głębokość (Z)
+layout.dimensions_m: Wymiary (metry)
+layout.floor_area: "Powierzchnia podłogi: %{area} m²"
+layout.heading: Układ
+layout.height_y: Wysokość (Y)
+layout.inspector: Inspektor
+layout.no_rooms: Brak pokoi — Utwórz pokój lub Projekt / Analizuj.
+layout.openings: Otwory
+layout.room: Pokój
+layout.room_dimensions: Wymiary pokoi
+layout.room_dimensions_hint: "Pokaż linijki szerokości, głębokości i wysokości dla każdego pokoju"
+layout.room_id: "ID: %{id}"
+layout.room_name: Nazwa pokoju
+layout.room_names_floor: Nazwy pokoi na podłodze
+layout.room_names_floor_hint: Nazwy pokoi wyśrodkowane na każdej podłodze z miękkim konturem
+layout.rooms: Pokoje
+layout.select_room_edit: "Wybierz pokój, aby edytować wymiary i otwory."
+layout.select_room_name: "Wybierz pokój powyżej, aby edytować nazwę."
+layout.selected_missing: Brak wybranego pokoju.
+layout.selected_room: Wybrany pokój
+layout.wall_cutaway: Przecięcie ścian (3D)
+layout.wall_cutaway_hint: "Ukrywa ścianę zewnętrzną od strony kamery, by wnętrze było czytelne"
+layout.width_x: Szerokość (X)
+menu.guides: Linijki
+menu.guides_hint: Linijki pomocnicze podczas przesuwania mebli
+menu.lang_en: EN
+menu.lang_hint: Język interfejsu
+menu.lang_pl: PL
+menu.load: Wczytaj
+menu.load_hint: Wczytaj projekt JSON
+menu.phase: "Faza 8 · %{coord}"
+menu.redo: Ponów
+menu.save: Zapisz
+menu.save_hint: Zapisz bieżący projekt (plik lokalny / pamięć przeglądarki)
+menu.undo: Cofnij
+menu.update_available: "⬆ Aktualizacja v%{version}"
+menu.updates: "v%{version} · Aktualizacje"
+menu.updates_hint: Sprawdź aktualizacje aplikacji na GitHub Releases (projekty i wygenerowane modele 3D są zachowane)
+menu.view_2d_hint: Plan z góry (V / 2)
+menu.view_2d_journey_disabled: 2D jest wyłączone podczas Spaceru
+menu.view_3d_hint: Perspektywa (V / 3)
+menu.view_disabled_calculators: Przełącznik widoku 2D/3D jest wyłączony w Kalkulatorach
+opening.door: Drzwi
+opening.window: Okno
+project.analyze: Analizuj
+project.analyze_hint: Analizuj i podejrzyj pokoje w zakładce Układ
+project.analyzing: Analizowanie planu...
+project.analyzing_short: Analiza...
+project.autosave_title: Autozapis (odzyskiwanie)
+project.crash_recovery: Migawka odzyskiwania po awarii
+project.delete_hint: Usuń ten zapisany projekt...
+project.floor_plan: Rzut
+project.heading: Projekt
+project.lighting: Oświetlenie
+project.lighting_hint: "Gdy wyłączone, słońce/fill są nieaktywne (płaski wygląd); pora dnia jest ignorowana"
+project.lights_off: Światła wyłączone · płaskie ambient (pora dnia nieużywana)
+project.load_hint: Wczytaj ten projekt
+project.name: Nazwa
+project.no_plan: Nie przesłano jeszcze planu.
+project.none_yet: "Brak lokalnych projektów — Zapisz z paska menu, aby utworzyć."
+project.open: Otwórz
+project.open_file: Otwórz plik...
+project.open_file_hint: Otwórz JSON projektu z dysku / pickera
+project.open_hint: Otwórz zapisany plik albo usuń zbędne.
+project.orientation: Orientacja i oświetlenie
+project.preview_ready: Podgląd gotowy — otwórz Układ
+project.ready_analyze: Gotowe do analizy
+project.replace: Zamień...
+project.replace_hint: Prześlij inny obraz rzutu
+project.saved_heading: Zapisane projekty
+project.selection: Zaznaczenie
+project.show_hide: Pokaż / Ukryj
+project.sun_status: "%{time} · Słońce: %{period}"
+project.time_of_day: Pora dnia
+project.tools_below: Narzędzia projektu są powyżej. Otwórz Układ po analizie rzutu.
+project.true_north: Prawdziwa północ wskazuje
+project.upload: Prześlij PNG/JPG...
+project.upload_hint: Prześlij obraz rzutu
+project.uploading: Przesyłanie...
+snap.align_furniture: Wyrównaj do mebli
+snap.align_pull: Dociągnięcie wyrównania (m)
+snap.grid: Przyciąganie do siatki
+snap.grid_m: Siatka (m)
+snap.heading: Przyciąganie
+snap.room_boundary: Przyciąganie do granic pokoju
+snap.room_boundary_hint: Przyciągaj do matematycznych krawędzi open-space
+snap.rulers: Linijki i prowadnice
+snap.show_align: Linie wyrównania krawędzi i środków mebli
+snap.show_dashed: Przerywane linijki do matematycznych krawędzi pokoju / strefy open-space
+snap.show_rulers: Pokazuj linijki odległości podczas przesuwania mebla
+snap.wall: Przyciąganie do ścian
+snap.wall_pull: Dociągnięcie do ściany (m)
+status.counts: "%{rooms} pokoi · %{furniture} mebli · cofnij %{undo}"
+status.hint.calculators: "Kalkulatory: 1. Powierzchnia (m²) · 2. Układ płytek i odzysk odpadów · Zielony: pełne płytki · Żółty: strefy dużego zagęszczenia docinek"
+status.hint.decorate: "Wykończenie: kliknij powierzchnię lub wybierz z listy · kolor / preset / tekstura"
+status.hint.export: "Eksport: wybierz A3/A4 · Wektor lub przechwyt Blueprint · Generuj PDF"
+status.hint.furnish: "LPM: zaznacz/przeciągnij · Shift+LPM: multi · Esc: odznacz · Q/E: obrót · Ctrl+Z/Y: cofnij/ponów · V: 2D/3D"
+status.hint.journey: "WASD: chodzenie · Shift: bieg · LPM: rozglądanie · Esc: zwolnij mysz · ściany i meble blokują"
+status.hint.layout: "Układ: edytuj pokoje · potem Wykończenie, Urządzanie lub Spacer"
+status.hint.project: "Projekt: otwórz zapisany · lub Prześlij / Analizuj · podgląd otwiera Układ"
+status.north_lighting_off: "N: %{north} · Oświetlenie wyłączone"
+status.north_lighting_on: "N: %{north} · %{time} (%{period})"
+status.north_plan_bottom: dół planu
+status.north_plan_left: lewa planu
+status.north_plan_right: prawa planu
+status.north_plan_top: góra planu
+status.ready: Gotowe
+status.view: "Widok: %{mode}"
+sun.dawn: świt
+sun.day: dzień
+sun.dusk: zmierzch
+sun.night: noc
+surface.ceiling: Sufit
+surface.floor: Podłoga
+surface.wall: "Ściana · %{dir}"
+surface.wall_east: Ściana · Wschód
+surface.wall_north: Ściana · Północ
+surface.wall_south: Ściana · Południe
+surface.wall_west: Ściana · Zachód
+update.applying: Pobieranie AppUpdate.zip i weryfikacja SHA-256 (projekty i modele 3D są zachowane)…
+update.available: "Dostępna aktualizacja: v%{latest} (obecna v%{current})"
+update.checking: Sprawdzanie aktualizacji na GitHub Releases…
+update.click_check: "Kliknij Sprawdź aktualizacje, aby odpytać GitHub Releases."
+update.up_to_date: "Aktualne (v%{version})"
+wall.edge.east: Prawa planu (+X)
+wall.edge.north: Dół planu (+Z)
+wall.edge.south: Góra planu (−Z)
+wall.edge.west: Lewa planu (−X)
+workflow.calculators: Kalkulatory
+workflow.calculators_hint: Kalkulatory powierzchni (m²) i układu płytek
+workflow.decorate: Wykończenie
+workflow.decorate_hint: "Maluj podłogi, ściany i sufity"
+workflow.export: Eksport
+workflow.export_hint: Wygeneruj drukowalny PDF planu
+workflow.furnish: Urządzanie
+workflow.furnish_hint: Ustawiaj i aranżuj meble
+workflow.journey: Spacer
+workflow.journey_hint: Przejdź przez projekt w pierwszej osobie
+workflow.layout: Układ
+workflow.layout_hint: Edytuj ściany i geometrię pokoi
+workflow.project: Projekt
+workflow.project_hint: Zaimportuj rzut lub otwórz zapisany projekt

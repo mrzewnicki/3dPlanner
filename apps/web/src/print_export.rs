@@ -324,12 +324,18 @@ fn finish_pdf(
     let filename = suggested_filename(workspace, export.paper);
     match download_pdf(&filename, &pdf) {
         Ok(()) => {
-            export.status = format!("Saved {filename} (1:{scale})");
+            export.status = crate::i18n::t_args(
+                "export.status.saved",
+                &[
+                    ("filename", filename.as_str()),
+                    ("scale", &scale.to_string()),
+                ],
+            );
             export.last_filename = Some(filename);
             export.last_scale = Some(scale);
         }
         Err(err) => {
-            export.status = format!("Download failed: {err}");
+            export.status = crate::i18n::t_fmt("export.status.download_failed", "err", err);
         }
     }
     export.busy = false;
@@ -340,7 +346,7 @@ fn run_vector_export(export: &mut PrintExportState, workspace: &Workspace) {
     let opts = export.options();
     let snap = snapshot_from_workspace(workspace, opts.include_furniture);
     if !snap.has_layout() {
-        export.status = "Add at least one room before exporting".into();
+        export.status = crate::i18n::t("export.status.need_room").into();
         export.busy = false;
         return;
     }
@@ -354,7 +360,7 @@ fn run_vector_export(export: &mut PrintExportState, workspace: &Workspace) {
             finish_pdf(export, workspace, pdf, scale);
         }
         Err(err) => {
-            export.status = format!("PDF failed: {err}");
+            export.status = crate::i18n::t_fmt("export.status.pdf_failed", "err", err);
             export.busy = false;
         }
     }
@@ -456,7 +462,7 @@ pub fn tick_print_export(
             let cropped = match crop_png(&png, export.crop) {
                 Ok(c) => c,
                 Err(err) => {
-                    export.status = format!("Crop failed: {err}");
+                    export.status = crate::i18n::t_fmt("export.status.crop_failed", "err", err);
                     restore_editor(
                         &mut export,
                         &mut workspace,
@@ -480,7 +486,7 @@ pub fn tick_print_export(
                     finish_pdf(&mut export, &workspace, pdf, scale.unwrap_or(100));
                 }
                 Err(err) => {
-                    export.status = format!("PDF failed: {err}");
+                    export.status = crate::i18n::t_fmt("export.status.pdf_failed", "err", err);
                     export.busy = false;
                 }
             }
@@ -502,7 +508,7 @@ pub fn tick_print_export(
             return;
         }
         export.busy = true;
-        export.status = "Generating PDF…".into();
+        export.status = crate::i18n::t("export.status.generating").into();
         match export.mode {
             PrintMode::Vector => {
                 run_vector_export(&mut export, &workspace);
@@ -510,12 +516,12 @@ pub fn tick_print_export(
             PrintMode::BlueprintCapture => {
                 let snap = snapshot_from_workspace(&workspace, export.include_furniture);
                 if !snap.has_layout() {
-                    export.status = "Add at least one room before exporting".into();
+                    export.status = crate::i18n::t("export.status.need_room").into();
                     export.busy = false;
                     return;
                 }
                 let Ok((orbit, _, projection)) = camera_q.single() else {
-                    export.status = "Camera unavailable".into();
+                    export.status = crate::i18n::t("export.status.camera").into();
                     export.busy = false;
                     return;
                 };
@@ -552,7 +558,7 @@ pub fn tick_print_export(
                 apply_capture_camera(&mut orbit, &mut tf, &mut projection, span);
             }
             export.capture = Some(CapturePhase::Wait { frames_left: 3 });
-            export.status = "Preparing blueprint view…".into();
+            export.status = crate::i18n::t("export.status.preparing").into();
         }
         CapturePhase::Wait { frames_left } => {
             // Re-assert ortho + near-vertical pitch after orbit/fit systems each frame.
@@ -574,7 +580,7 @@ pub fn tick_print_export(
                 apply_capture_camera(&mut orbit, &mut tf, &mut projection, span);
             }
             let Ok(window) = windows.single() else {
-                export.status = "Window unavailable".into();
+                export.status = crate::i18n::t("export.status.window").into();
                 restore_editor(
                     &mut export,
                     &mut workspace,
@@ -594,10 +600,11 @@ pub fn tick_print_export(
                     Ok(png) => {
                         *export.pixel_inbox.lock().unwrap_or_else(|e| e.into_inner()) = Some(png);
                         export.capture = Some(CapturePhase::AwaitingPixels);
-                        export.status = "Encoding PDF…".into();
+                        export.status = crate::i18n::t("export.status.encoding").into();
                     }
                     Err(err) => {
-                        export.status = format!("Canvas capture failed: {err}");
+                        export.status =
+                            crate::i18n::t_fmt("export.status.capture_failed", "err", err);
                         restore_editor(
                             &mut export,
                             &mut workspace,
@@ -637,7 +644,7 @@ pub fn tick_print_export(
                         }
                     });
                 export.capture = Some(CapturePhase::AwaitingPixels);
-                export.status = "Capturing viewport…".into();
+                export.status = crate::i18n::t("export.status.capturing").into();
             }
         }
         CapturePhase::AwaitingPixels => {}
@@ -726,30 +733,30 @@ fn download_bytes_wasm(filename: &str, mime: &str, bytes: &[u8]) -> Result<(), S
 // --- Export panel helpers (called from ui.rs) ---
 
 pub fn export_left_upper(ui: &mut egui::Ui, export: &mut PrintExportState, workspace: &Workspace) {
-    ui.heading("Export");
-    ui.weak("Generate a printable PDF of the floor plan.");
+    ui.heading(crate::i18n::t("workflow.export"));
+    ui.weak(crate::i18n::t("export.hint"));
     ui.separator();
 
-    ui.label("Paper");
+    ui.label(crate::i18n::t("export.paper"));
     ui.horizontal(|ui| {
         ui.selectable_value(&mut export.paper, PaperSize::A4, "A4");
         ui.selectable_value(&mut export.paper, PaperSize::A3, "A3");
     });
-    ui.weak("Landscape orientation.");
+    ui.weak(crate::i18n::t("export.landscape"));
 
     ui.separator();
-    ui.label("Mode");
+    ui.label(crate::i18n::t("export.mode_label"));
     ui.horizontal(|ui| {
-        ui.selectable_value(&mut export.mode, PrintMode::Vector, "Vector plan");
+        ui.selectable_value(&mut export.mode, PrintMode::Vector, crate::i18n::t("export.print_mode.vector"));
         ui.selectable_value(
             &mut export.mode,
             PrintMode::BlueprintCapture,
-            "Blueprint view",
+            crate::i18n::t("export.print_mode.blueprint"),
         );
     });
 
     ui.separator();
-    ui.checkbox(&mut export.include_furniture, "Include furniture");
+    ui.checkbox(&mut export.include_furniture, crate::i18n::t("export.include_furniture"));
 
     ui.separator();
     let can = !workspace.rooms.is_empty()
@@ -758,9 +765,9 @@ pub fn export_left_upper(ui: &mut egui::Ui, export: &mut PrintExportState, works
             .as_ref()
             .is_some_and(|g| !g.walls.is_empty());
     let label = if export.busy {
-        "Generating…"
+        crate::i18n::t("export.generating")
     } else {
-        "Generate PDF"
+        crate::i18n::t("export.generate")
     };
     ui.add_enabled_ui(can && !export.busy, |ui| {
         if ui.button(label).clicked() {
@@ -770,39 +777,48 @@ pub fn export_left_upper(ui: &mut egui::Ui, export: &mut PrintExportState, works
     if !can {
         ui.colored_label(
             egui::Color32::from_rgb(200, 120, 80),
-            "Need at least one room.",
+            crate::i18n::t("export.status.need_room"),
         );
     }
 }
 
 pub fn export_left_lower(ui: &mut egui::Ui) {
-    ui.heading("Help");
-    ui.weak("Vector plan — crisp lines from room data (best for print).");
-    ui.weak("Blueprint view — captures the 2D blueprint viewport as an image.");
-    ui.weak("A3 gives more sheet area for large layouts; A4 suits single rooms.");
-    ui.weak("Furniture footprints are optional in both modes.");
+    ui.heading(crate::i18n::t("export.help"));
+    ui.weak(crate::i18n::t("export.help_vector"));
+    ui.weak(crate::i18n::t("export.help_blueprint"));
+    ui.weak(crate::i18n::t("export.help_paper"));
+    ui.weak(crate::i18n::t("export.help_furniture"));
 }
 
 pub fn export_right_upper(ui: &mut egui::Ui, export: &PrintExportState) {
-    ui.heading("Last export");
+    ui.heading(crate::i18n::t("export.last"));
     ui.label(&export.status);
     ui.separator();
-    ui.label(format!("Paper: {} landscape", export.paper.label()));
-    ui.label(format!("Mode: {}", export.mode.label()));
-    ui.label(format!(
-        "Furniture: {}",
-        if export.include_furniture { "yes" } else { "no" }
+    ui.label(crate::i18n::t_fmt(
+        "export.paper_fmt",
+        "paper",
+        export.paper.label(),
     ));
+    ui.label(crate::i18n::t_fmt(
+        "export.mode_fmt",
+        "mode",
+        crate::i18n::print_mode_label(export.mode),
+    ));
+    ui.label(if export.include_furniture {
+        crate::i18n::t("export.furniture_on")
+    } else {
+        crate::i18n::t("export.furniture_off")
+    });
     if let Some(name) = &export.last_filename {
-        ui.label(format!("File: {name}"));
+        ui.label(crate::i18n::t_fmt("export.file", "name", name));
     }
     if let Some(scale) = export.last_scale {
-        ui.label(format!("Scale: 1:{scale}"));
+        ui.label(crate::i18n::t_fmt("export.scale", "scale", scale));
     }
 }
 
 pub fn export_right_lower(ui: &mut egui::Ui, workspace: &Workspace) {
-    ui.heading("Readiness");
+    ui.heading(crate::i18n::t("export.readiness"));
     let rooms_ok = !workspace.rooms.is_empty();
     let wall_count = workspace
         .plan_solids
@@ -811,13 +827,12 @@ pub fn export_right_lower(ui: &mut egui::Ui, workspace: &Workspace) {
         .unwrap_or(0);
     let walls_ok = wall_count > 0;
     let furn_n = workspace.furniture.len();
-    checklist_row(ui, rooms_ok, &format!("Rooms: {}", workspace.rooms.len()));
-    checklist_row(
-        ui,
-        walls_ok || rooms_ok,
-        &format!("Plan walls: {wall_count}"),
-    );
-    ui.weak(format!("Furniture instances: {furn_n}"));
+    let rooms_label = crate::i18n::t_fmt("export.rooms", "n", workspace.rooms.len());
+    let walls_label = crate::i18n::t_fmt("export.walls", "n", wall_count);
+    let furn_label = crate::i18n::t_fmt("export.furniture_n", "n", furn_n);
+    checklist_row(ui, rooms_ok, &rooms_label);
+    checklist_row(ui, walls_ok || rooms_ok, &walls_label);
+    ui.weak(furn_label);
     if !rooms_ok && !walls_ok {
         ui.colored_label(
             egui::Color32::from_rgb(200, 120, 80),

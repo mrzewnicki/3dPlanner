@@ -149,7 +149,7 @@ impl Default for PersistState {
         let server_url = std::env::var("INTERIOR_API_URL")
             .unwrap_or_else(|_| "http://127.0.0.1:8080".to_string());
         Self {
-            status: "Ready".into(),
+            status: crate::i18n::t("status.ready"),
             last_local_path: None,
             server_url,
             autosave_timer: Timer::new(
@@ -425,11 +425,11 @@ pub fn delete_local_project(persist: &mut PersistState, path: &Path) {
                 remember_last_open_path(&autosave_path());
             }
             persist.last_error = None;
-            persist.status = format!("Deleted {}", path.display());
+            persist.status = crate::i18n::t_fmt("io.deleted", "path", path.display());
         }
         Err(err) => {
             persist.last_error = Some(err.clone());
-            persist.status = format!("Delete failed: {err}");
+            persist.status = crate::i18n::t_fmt("io.delete_failed", "err", &err);
         }
     }
 }
@@ -462,11 +462,11 @@ pub fn save_local(
             workspace.mark_clean();
             persist.last_local_path = Some(path.clone());
             persist.last_error = None;
-            persist.status = format!("Saved locally → {}", path.display());
+            persist.status = crate::i18n::t_fmt("io.saved_local", "path", path.display());
         }
         Err(err) => {
             persist.last_error = Some(err.clone());
-            persist.status = format!("Save failed: {err}");
+            persist.status = crate::i18n::t_fmt("io.save_failed", "err", &err);
         }
     }
 }
@@ -492,18 +492,18 @@ pub fn load_local(workspace: &mut Workspace, persist: &mut PersistState, path: O
                     persist.last_local_path = Some(path.clone());
                     remember_last_open_path(&path);
                     persist.last_error = None;
-                    persist.status = format!("Loaded ← {}", path.display());
+                    persist.status = crate::i18n::t_fmt("io.loaded", "path", path.display());
                     workspace.pending_camera_fit = true;
                 }
                 Err(err) => {
                     persist.last_error = Some(err.to_string());
-                    persist.status = format!("Load validation failed: {err}");
+                    persist.status = crate::i18n::t_fmt("io.load_validation", "err", &err);
                 }
             }
         }
         Err(err) => {
             persist.last_error = Some(err.clone());
-            persist.status = format!("Load failed: {err}");
+            persist.status = crate::i18n::t_fmt("io.load_failed", "err", &err);
         }
     }
 }
@@ -530,7 +530,7 @@ pub fn load_autosave_on_startup(
             }
             persist.last_local_path = Some(named_path.clone());
             remember_last_open_path(&named_path);
-            persist.status = format!("Loaded ← {}", named_path.display());
+            persist.status = crate::i18n::t_fmt("io.loaded", "path", named_path.display());
         }
         return;
     }
@@ -569,12 +569,12 @@ pub fn autosave_if_needed(
         Ok(target_path) => {
             workspace.mark_clean();
             persist.last_local_path = Some(target_path.clone());
-            persist.status = format!("Autosaved → {}", target_path.display());
+            persist.status = crate::i18n::t_fmt("io.autosaved", "path", target_path.display());
             persist.last_error = None;
         }
         Err(err) => {
             persist.last_error = Some(err.clone());
-            persist.status = format!("Autosave failed: {err}");
+            persist.status = crate::i18n::t_fmt("io.autosave_failed", "err", &err);
         }
     }
 }
@@ -691,7 +691,7 @@ pub fn save_to_server(
         }
         Err(err) => {
             persist.last_error = Some(err.clone());
-            persist.status = format!("Server save failed: {err}");
+            persist.status = crate::i18n::t_fmt("io.server_save_failed", "err", &err);
         }
     }
 }
@@ -707,7 +707,7 @@ pub fn save_to_server(
         Ok(doc) => doc,
         Err(err) => {
             persist.last_error = Some(err.clone());
-            persist.status = format!("Server save failed: {err}");
+            persist.status = crate::i18n::t_fmt("io.server_save_failed", "err", &err);
             return;
         }
     };
@@ -717,7 +717,7 @@ pub fn save_to_server(
         Err(err) => {
             let err = err.to_string();
             persist.last_error = Some(err.clone());
-            persist.status = format!("Server save failed: {err}");
+            persist.status = crate::i18n::t_fmt("io.server_save_failed", "err", &err);
             return;
         }
     };
@@ -726,7 +726,7 @@ pub fn save_to_server(
         .clone()
         .unwrap_or_else(|| default_save_path(workspace));
     persist.last_error = None;
-    persist.status = format!("Saving to server ({project_id})…");
+    persist.status = crate::i18n::t_fmt("io.saving_server", "id", &project_id);
     let server_url = persist.server_url.trim_end_matches('/').to_string();
     spawn_local(async move {
         match save_project_to_server(server_url, project_id, body).await {
@@ -753,16 +753,16 @@ pub fn load_from_server(workspace: &mut Workspace, persist: &mut PersistState, i
         Ok(doc) => match workspace.apply_document(doc) {
             Ok(()) => {
                 persist.last_error = None;
-                persist.status = format!("Loaded from server ({id})");
+                persist.status = crate::i18n::t_fmt("io.loaded_server", "id", id);
             }
             Err(err) => {
                 persist.last_error = Some(err.to_string());
-                persist.status = format!("Server load validation failed: {err}");
+                persist.status = crate::i18n::t_fmt("io.server_load_validation", "err", &err);
             }
         },
         Err(err) => {
             persist.last_error = Some(err.clone());
-            persist.status = format!("Server load failed: {err}");
+            persist.status = crate::i18n::t_fmt("io.server_load_failed", "err", &err);
         }
     }
 }
@@ -776,7 +776,7 @@ pub fn load_from_server(_workspace: &mut Workspace, persist: &mut PersistState, 
         persist.server_url.trim_end_matches('/')
     );
     persist.last_error = None;
-    persist.status = format!("Loading from server ({id})…");
+    persist.status = crate::i18n::t_fmt("io.loading_server", "id", &id);
     spawn_local(async move {
         match fetch_text("GET", &url, None, None).await {
             Ok((status, text)) if (200..300).contains(&status) => {
@@ -829,24 +829,24 @@ pub fn autosave_system(
             }
             BrowserServerEvent::SaveErr(err) => {
                 persist.last_error = Some(err.clone());
-                persist.status = format!("Server save failed: {err}");
+                persist.status = crate::i18n::t_fmt("io.server_save_failed", "err", &err);
             }
             BrowserServerEvent::LoadOk { id, text } => {
                 match ProjectDocument::from_json_str(&text) {
                     Ok(doc) => match workspace.apply_document(doc) {
                         Ok(()) => {
                             persist.last_error = None;
-                            persist.status = format!("Loaded from server ({id})");
+                            persist.status = crate::i18n::t_fmt("io.loaded_server", "id", id);
                             workspace.pending_camera_fit = true;
                         }
                         Err(err) => {
                             persist.last_error = Some(err.to_string());
-                            persist.status = format!("Server load validation failed: {err}");
+                            persist.status = crate::i18n::t_fmt("io.server_load_validation", "err", &err);
                         }
                     },
                     Err(err) => {
                         persist.last_error = Some(err.to_string());
-                        persist.status = format!("Server load failed: {err}");
+                        persist.status = crate::i18n::t_fmt("io.server_load_failed", "err", &err);
                     }
                 }
             }

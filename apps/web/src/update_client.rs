@@ -67,7 +67,7 @@ impl Default for UpdateUiState {
             applying: false,
             repo_override: repo,
             last_status: None,
-            status_message: "Click Check for updates to query GitHub Releases.".into(),
+            status_message: crate::i18n::t("update.click_check"),
             status_is_error: false,
             events: Arc::new(Mutex::new(Vec::new())),
         }
@@ -80,7 +80,7 @@ pub fn check_for_updates(server_url: &str, state: &mut UpdateUiState) {
     }
     state.checking = true;
     state.status_is_error = false;
-    state.status_message = "Checking GitHub Releases for updates…".into();
+    state.status_message = crate::i18n::t("update.checking");
 
     let repo = state.repo_override.trim().to_string();
     let url = if repo.is_empty() {
@@ -113,8 +113,7 @@ pub fn apply_update(server_url: &str, state: &mut UpdateUiState) {
     }
     state.applying = true;
     state.status_is_error = false;
-    state.status_message =
-        "Downloading AppUpdate.zip & verifying SHA-256 (user projects and 3D models are preserved)…".into();
+    state.status_message = crate::i18n::t("update.applying");
 
     let url = format!(
         "{}/api/system/update-apply",
@@ -153,14 +152,18 @@ pub fn poll_update_events(state: &mut UpdateUiState) {
                     Ok(st) => {
                         state.status_is_error = false;
                         if st.update_available {
-                            state.status_message = format!(
-                                "Update available: v{} (current v{})",
-                                st.latest_version, st.current_version
+                            state.status_message = crate::i18n::t_args(
+                                "update.available",
+                                &[
+                                    ("latest", &st.latest_version),
+                                    ("current", &st.current_version),
+                                ],
                             );
                         } else {
-                            state.status_message = format!(
-                                "Up to date (v{})",
-                                st.current_version
+                            state.status_message = crate::i18n::t_fmt(
+                                "update.up_to_date",
+                                "version",
+                                &st.current_version,
                             );
                         }
                         state.last_status = Some(st);

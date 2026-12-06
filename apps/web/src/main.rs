@@ -15,8 +15,12 @@ mod cardinal_markers;
 mod furnish_guides;
 mod furniture_render;
 mod glb_assets;
+mod i18n;
 mod image3d_client;
 mod journey;
+
+// Compile-time locale tables for rust-i18n (must live at the crate root).
+rust_i18n::i18n!("locales", fallback = "en");
 mod lighting_sync;
 mod measurement_draw;
 mod mesh_convert;
@@ -56,6 +60,7 @@ use furniture_render::{
 use library_thumbs::LibraryThumbCache;
 use preview3d_pass::{Preview3dPass, setup_preview3d_pass, sync_preview3d_camera};
 use glb_assets::{poll_glb_asset_loads_system, register_generated_glb_source};
+use i18n::AppLocale;
 use image3d_client::{Image3dUiState, poll_image3d_system};
 use journey::{
     JourneyState, journey_camera, journey_stage_active, journey_stage_inactive, sync_journey_mode,
@@ -115,6 +120,7 @@ fn main() {
     .init_resource::<Image3dUiState>()
     .init_resource::<LibraryThumbCache>()
     .init_resource::<CalculatorUiState>()
+    .insert_resource(AppLocale::load())
     .insert_resource(glb_cache)
     .insert_resource(AiUiState::new())
     .insert_resource(ClearColor(CLEAR_COLOR_NORMAL))
@@ -230,6 +236,7 @@ struct EguiShellParams<'w> {
     viewport_hole: ResMut<'w, EguiViewportHole>,
     preview3d: Res<'w, Preview3dPass>,
     library_thumbs: ResMut<'w, LibraryThumbCache>,
+    locale: ResMut<'w, AppLocale>,
     drag: Res<'w, DragSession>,
     nudge: Res<'w, NudgeGuideSession>,
     time: Res<'w, Time>,
@@ -265,6 +272,7 @@ fn egui_frame_system(
             &mut shell.journey,
             &mut shell.print_export,
             &mut shell.calculators,
+            &mut shell.locale,
             focus,
             &mut shell.viewport_hole,
             &shell.preview3d,

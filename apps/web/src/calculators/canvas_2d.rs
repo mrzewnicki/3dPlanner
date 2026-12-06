@@ -182,7 +182,7 @@ pub fn draw_surface_and_tile_canvas(
             ui.set_max_width(320.0);
             ui.colored_label(
                 Color32::from_rgb(255, 215, 45),
-                egui::RichText::new("⚠ Strefa dużego zagęszczenia docinek").strong(),
+                egui::RichText::new(crate::i18n::t("calc.cut_density_warn")).strong(),
             );
             ui.label(&msg);
             if !suggestion.is_empty() {
@@ -1069,7 +1069,7 @@ fn draw_canvas_top_overlay(
                 if !matches!(surface_editor.preset, SurfacePreset::CustomPolygon { .. })
                     && ui
                         .small_button("Edytuj narożniki")
-                        .on_hover_text("Przekształć kształt w wielokąt ze swobodnymi narożnikami")
+                        .on_hover_text(crate::i18n::t("calc.to_polygon_hint"))
                         .clicked()
                 {
                     surface_editor.convert_to_custom_polygon();
@@ -1094,16 +1094,16 @@ fn draw_canvas_top_overlay(
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui
                         .button("Dopasuj")
-                        .on_hover_text("Wyśrodkuj i dopasuj powiększenie do powierzchni")
+                        .on_hover_text(crate::i18n::t("calc.fit_view_hint"))
                         .clicked()
                     {
                         viewport.fit_to_bounds(surface_editor.metrics.bounds, rect);
                     }
-                    if ui.small_button("+").on_hover_text("Przybliż").clicked() {
+                    if ui.small_button("+").on_hover_text(crate::i18n::t("calc.zoom_in")).clicked() {
                         viewport.zoom_px_per_m = (viewport.zoom_px_per_m * 1.25).clamp(15.0, 800.0);
                     }
                     ui.weak(format!("{:.0} px/m", viewport.zoom_px_per_m));
-                    if ui.small_button("−").on_hover_text("Oddal").clicked() {
+                    if ui.small_button("−").on_hover_text(crate::i18n::t("calc.zoom_out")).clicked() {
                         viewport.zoom_px_per_m = (viewport.zoom_px_per_m / 1.25).clamp(15.0, 800.0);
                     }
                 });

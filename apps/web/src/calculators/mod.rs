@@ -21,7 +21,7 @@ pub fn draw_calculators_left_upper(
 ) {
     calc.ensure_up_to_date();
 
-    ui.heading("1. Powierzchnia");
+    ui.heading(crate::i18n::t("calc.surface_heading"));
     ui.add_space(4.0);
 
     // --- Source mode selector: Standalone Manual vs Project Room Surface ---
@@ -34,9 +34,9 @@ pub fn draw_calculators_left_upper(
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
         if ui
-            .selectable_label(!is_project_mode, "✎ Wpisana ręcznie")
+            .selectable_label(!is_project_mode, crate::i18n::t("calc.manual_mode"))
             .on_hover_text(
-                "Niezależna powierzchnia spoza projektu — możesz wybrać dowolny preset kształtu (L, U, T, trapez, koło) lub narysować własny wielokąt.",
+                crate::i18n::t("calc.manual_hint"),
             )
             .clicked()
             && is_project_mode
@@ -46,11 +46,11 @@ pub fn draw_calculators_left_upper(
 
         ui.add_enabled_ui(has_rooms, |ui| {
             if ui
-                .selectable_label(is_project_mode, "🏠 Z pokoju projektu")
+                .selectable_label(is_project_mode, crate::i18n::t("calc.from_room"))
                 .on_hover_text(if has_rooms {
-                    "Wczytaj rzeczywistą ścianę, podłogę lub sufit z pokoju w projekcie wraz z jej oknami i drzwiami."
+                    crate::i18n::t("calc.from_room_hint")
                 } else {
-                    "Brak pokoi w projekcie — dodaj pokój w zakładce Layout."
+                    crate::i18n::t("calc.no_rooms_hint")
                 })
                 .clicked()
                 && !is_project_mode
@@ -84,7 +84,7 @@ pub fn draw_calculators_left_upper(
                 .show(ui, |ui| {
                     ui.colored_label(
                         Color32::from_rgb(145, 195, 255),
-                        RichText::new("Tryb: Własna powierzchnia (poza projektem)").strong(),
+                        RichText::new(crate::i18n::t("calc.mode_manual")).strong(),
                     );
                 });
         }
@@ -112,9 +112,9 @@ pub fn draw_calculators_left_upper(
                             Color32::from_rgb(105, 230, 155)
                         };
                         let status_text = if modified_locally {
-                            "Zmodyfikowano lokalnie w kalkulatorze"
+                            crate::i18n::t("calc.modified_local")
                         } else {
-                            "Zgodna z wymiarami pokoju w projekcie"
+                            crate::i18n::t("calc.matches_project")
                         };
                         ui.colored_label(status_color, RichText::new(status_text).strong());
                     });
@@ -129,7 +129,7 @@ pub fn draw_calculators_left_upper(
                         .num_columns(2)
                         .spacing([8.0, 6.0])
                         .show(ui, |ui| {
-                            ui.label("Pokój:");
+                            ui.label(crate::i18n::t("calc.room_label"));
                             let current_room_label = workspace
                                 .rooms
                                 .iter()
@@ -153,11 +153,12 @@ pub fn draw_calculators_left_upper(
                                 });
                             ui.end_row();
 
-                            ui.label("Element:");
+                            ui.label(crate::i18n::t("calc.element_label"));
                             egui::ComboBox::from_id_salt("calc_import_surface_kind")
-                                .selected_text(
-                                    chosen_surface.label_oriented(workspace.north_face),
-                                )
+                                .selected_text(crate::i18n::surface_kind_label(
+                                    chosen_surface,
+                                    workspace.north_face,
+                                ))
                                 .width(165.0)
                                 .show_ui(ui, |ui| {
                                     for kind in SurfaceKind::ALL {
@@ -165,7 +166,10 @@ pub fn draw_calculators_left_upper(
                                             .selectable_value(
                                                 &mut chosen_surface,
                                                 kind,
-                                                kind.label_oriented(workspace.north_face),
+                                                crate::i18n::surface_kind_label(
+                                                    kind,
+                                                    workspace.north_face,
+                                                ),
                                             )
                                             .clicked()
                                         {
@@ -192,9 +196,9 @@ pub fn draw_calculators_left_upper(
                             if let Some(room) =
                                 workspace.rooms.iter().find(|r| r.id == chosen_room_id)
                                 && ui
-                                    .small_button("↺ Przywróć z projektu")
+                                    .small_button(crate::i18n::t("calc.restore"))
                                     .on_hover_text(
-                                        "Cofnij ręczne zmiany i wczytaj ponownie oryginalne wymiary oraz otwory tej ściany/podłogi z pokoju.",
+                                        crate::i18n::t("calc.restore_hint"),
                                     )
                                     .clicked()
                             {
@@ -204,9 +208,9 @@ pub fn draw_calculators_left_upper(
                                 calc.tile_editor.mark_dirty();
                             }
                             if ui
-                                .small_button("Odłącz jako własną")
+                                .small_button(crate::i18n::t("calc.detach"))
                                 .on_hover_text(
-                                    "Zachowaj obecny kształt i wymiary, ale przełącz w tryb niezależnej powierzchni poza projektem.",
+                                    crate::i18n::t("calc.detach_hint"),
                                 )
                                 .clicked()
                             {
@@ -223,25 +227,27 @@ pub fn draw_calculators_left_upper(
     // Preset selector
     let current_preset_idx = preset_kind_index(&calc.surface_editor.preset);
     let preset_names = [
-        "Prostokąt (Domyślny)",
-        "Kwadrat",
-        "Kształt L",
-        "Kształt U",
-        "Kształt T",
-        "Trapez / Skos",
-        "Koło",
-        "Wielokąt własny",
+        crate::i18n::t("calc.preset.rect"),
+        crate::i18n::t("calc.preset.square"),
+        crate::i18n::t("calc.preset.l"),
+        crate::i18n::t("calc.preset.u"),
+        crate::i18n::t("calc.preset.t"),
+        crate::i18n::t("calc.preset.trap"),
+        crate::i18n::t("calc.preset.circle"),
+        crate::i18n::t("calc.preset.custom"),
     ];
 
     let mut selected_idx = current_preset_idx;
     ui.horizontal(|ui| {
-        ui.label("Kształt:");
+        ui.label(crate::i18n::t("calc.shape"));
         egui::ComboBox::from_id_salt("calc_surface_preset_combo")
-            .selected_text(preset_names[selected_idx])
+            .selected_text(preset_names[selected_idx].as_str())
             .width(165.0)
             .show_ui(ui, |ui| {
                 for (i, name) in preset_names.iter().enumerate() {
-                    if ui.selectable_value(&mut selected_idx, i, *name).clicked()
+                    if ui
+                        .selectable_value(&mut selected_idx, i, name.as_str())
+                        .clicked()
                         && selected_idx != current_preset_idx
                     {
                         calc.surface_editor.preset =
@@ -261,11 +267,11 @@ pub fn draw_calculators_left_upper(
     let mut preset_changed = false;
     match &mut calc.surface_editor.preset {
         SurfacePreset::Rectangle { width, height } => {
-            preset_changed |= dim_slider_row(ui, "Szerokość (X):", width, 0.2, 25.0);
-            preset_changed |= dim_slider_row(ui, "Wysokość (Y):", height, 0.2, 25.0);
+            preset_changed |= dim_slider_row(ui, crate::i18n::t("calc.width_x"), width, 0.2, 25.0);
+            preset_changed |= dim_slider_row(ui, crate::i18n::t("calc.height_y"), height, 0.2, 25.0);
         }
         SurfacePreset::Square { side } => {
-            preset_changed |= dim_slider_row(ui, "Bok:", side, 0.2, 25.0);
+            preset_changed |= dim_slider_row(ui, crate::i18n::t("calc.side"), side, 0.2, 25.0);
         }
         SurfacePreset::LShape {
             width,
@@ -273,12 +279,12 @@ pub fn draw_calculators_left_upper(
             leg_width,
             leg_height,
         } => {
-            preset_changed |= dim_slider_row(ui, "Szerokość całk.:", width, 0.5, 25.0);
-            preset_changed |= dim_slider_row(ui, "Wysokość całk.:", height, 0.5, 25.0);
+            preset_changed |= dim_slider_row(ui, crate::i18n::t("calc.total_width"), width, 0.5, 25.0);
+            preset_changed |= dim_slider_row(ui, crate::i18n::t("calc.total_height"), height, 0.5, 25.0);
             let max_lw = (*width - 0.1).max(0.1);
             let max_lh = (*height - 0.1).max(0.1);
-            preset_changed |= dim_slider_row(ui, "Szer. ramienia:", leg_width, 0.1, max_lw);
-            preset_changed |= dim_slider_row(ui, "Wys. podstawy:", leg_height, 0.1, max_lh);
+            preset_changed |= dim_slider_row(ui, crate::i18n::t("calc.arm_width"), leg_width, 0.1, max_lw);
+            preset_changed |= dim_slider_row(ui, crate::i18n::t("calc.base_height"), leg_height, 0.1, max_lh);
         }
         SurfacePreset::UShape {
             width,
@@ -287,13 +293,13 @@ pub fn draw_calculators_left_upper(
             right_leg,
             base_height,
         } => {
-            preset_changed |= dim_slider_row(ui, "Szerokość całk.:", width, 0.6, 25.0);
-            preset_changed |= dim_slider_row(ui, "Wysokość całk.:", height, 0.5, 25.0);
+            preset_changed |= dim_slider_row(ui, crate::i18n::t("calc.total_width"), width, 0.6, 25.0);
+            preset_changed |= dim_slider_row(ui, crate::i18n::t("calc.total_height"), height, 0.5, 25.0);
             let max_leg = (*width * 0.45).max(0.1);
             let max_bh = (*height - 0.1).max(0.1);
-            preset_changed |= dim_slider_row(ui, "Lewe ramię:", left_leg, 0.1, max_leg);
-            preset_changed |= dim_slider_row(ui, "Prawe ramię:", right_leg, 0.1, max_leg);
-            preset_changed |= dim_slider_row(ui, "Wys. podstawy:", base_height, 0.1, max_bh);
+            preset_changed |= dim_slider_row(ui, crate::i18n::t("calc.left_arm"), left_leg, 0.1, max_leg);
+            preset_changed |= dim_slider_row(ui, crate::i18n::t("calc.right_arm"), right_leg, 0.1, max_leg);
+            preset_changed |= dim_slider_row(ui, crate::i18n::t("calc.base_height"), base_height, 0.1, max_bh);
         }
         SurfacePreset::TShape {
             width,
@@ -301,12 +307,12 @@ pub fn draw_calculators_left_upper(
             stem_width,
             top_height,
         } => {
-            preset_changed |= dim_slider_row(ui, "Szerokość góry:", width, 0.5, 25.0);
-            preset_changed |= dim_slider_row(ui, "Wysokość całk.:", height, 0.5, 25.0);
+            preset_changed |= dim_slider_row(ui, crate::i18n::t("calc.top_width"), width, 0.5, 25.0);
+            preset_changed |= dim_slider_row(ui, crate::i18n::t("calc.total_height"), height, 0.5, 25.0);
             let max_sw = (*width - 0.1).max(0.1);
             let max_th = (*height - 0.1).max(0.1);
-            preset_changed |= dim_slider_row(ui, "Szer. nogi:", stem_width, 0.1, max_sw);
-            preset_changed |= dim_slider_row(ui, "Wys. belki:", top_height, 0.1, max_th);
+            preset_changed |= dim_slider_row(ui, crate::i18n::t("calc.leg_width"), stem_width, 0.1, max_sw);
+            preset_changed |= dim_slider_row(ui, crate::i18n::t("calc.beam_height"), top_height, 0.1, max_th);
         }
         SurfacePreset::Trapezoid {
             bottom_width,
@@ -314,22 +320,22 @@ pub fn draw_calculators_left_upper(
             height,
             top_offset,
         } => {
-            preset_changed |= dim_slider_row(ui, "Podstawa dolna:", bottom_width, 0.2, 25.0);
-            preset_changed |= dim_slider_row(ui, "Krawędź górna:", top_width, 0.1, 25.0);
-            preset_changed |= dim_slider_row(ui, "Wysokość:", height, 0.2, 25.0);
-            preset_changed |= dim_slider_row(ui, "Przesunięcie:", top_offset, -10.0, 10.0);
+            preset_changed |= dim_slider_row(ui, crate::i18n::t("calc.bottom_base"), bottom_width, 0.2, 25.0);
+            preset_changed |= dim_slider_row(ui, crate::i18n::t("calc.top_edge"), top_width, 0.1, 25.0);
+            preset_changed |= dim_slider_row(ui, crate::i18n::t("calc.height"), height, 0.2, 25.0);
+            preset_changed |= dim_slider_row(ui, crate::i18n::t("calc.offset"), top_offset, -10.0, 10.0);
         }
         SurfacePreset::Circle { radius, segments } => {
-            preset_changed |= dim_slider_row(ui, "Promień:", radius, 0.2, 15.0);
+            preset_changed |= dim_slider_row(ui, crate::i18n::t("calc.radius"), radius, 0.2, 15.0);
             ui.horizontal(|ui| {
-                ui.label("Segmenty:");
+                ui.label(crate::i18n::t("calc.segments"));
                 preset_changed |= ui
                     .add(egui::Slider::new(segments, 12..=96).suffix(" seg"))
                     .changed();
             });
         }
         SurfacePreset::CustomPolygon { vertices } => {
-            ui.weak("Przeciągaj narożniki na płótnie lub edytuj punkty:");
+            ui.weak(crate::i18n::t("calc.drag_corners"));
             let mut remove_idx: Option<usize> = None;
             let v_len = vertices.len();
             egui::ScrollArea::vertical()
@@ -363,7 +369,7 @@ pub fn draw_calculators_left_upper(
                             if v_len > 3
                                 && ui
                                     .small_button("✕")
-                                    .on_hover_text("Usuń narożnik")
+                                    .on_hover_text(crate::i18n::t("calc.remove_vertex"))
                                     .clicked()
                             {
                                 remove_idx = Some(i);
@@ -377,7 +383,7 @@ pub fn draw_calculators_left_upper(
                 preset_changed = true;
             }
 
-            if ui.small_button("+ Dodaj narożnik").clicked() {
+            if ui.small_button(crate::i18n::t("calc.add_vertex")).clicked() {
                 let next_pt = if vertices.len() >= 2 {
                     let last = vertices[vertices.len() - 1];
                     let first = vertices[0];
@@ -402,16 +408,20 @@ pub fn draw_calculators_left_upper(
 
     // Cutouts / Openings directly inside Surface section
     ui.horizontal(|ui| {
-        ui.label(&format!("Otwory ({})", calc.surface_editor.openings.len()));
-        if ui.small_button("+ Drzwi").clicked() {
+        ui.label(crate::i18n::t_fmt(
+            "calc.openings_n",
+            "n",
+            calc.surface_editor.openings.len(),
+        ));
+        if ui.small_button(crate::i18n::t("calc.add_door")).clicked() {
             calc.surface_editor.add_default_opening(CutoutKind::Door);
             calc.tile_editor.mark_dirty();
         }
-        if ui.small_button("+ Okno").clicked() {
+        if ui.small_button(crate::i18n::t("calc.add_window")).clicked() {
             calc.surface_editor.add_default_opening(CutoutKind::Window);
             calc.tile_editor.mark_dirty();
         }
-        if ui.small_button("+ Wnęka").clicked() {
+        if ui.small_button(crate::i18n::t("calc.add_niche")).clicked() {
             calc.surface_editor.add_default_opening(CutoutKind::Niche);
             calc.tile_editor.mark_dirty();
         }
@@ -436,7 +446,7 @@ pub fn draw_calculators_left_upper(
                             .suffix("m")
                             .fixed_decimals(2),
                     )
-                    .on_hover_text("Szerokość otworu (m)")
+                    .on_hover_text(crate::i18n::t("calc.opening_w_hint"))
                     .changed();
                 openings_changed |= ui
                     .add(
@@ -447,9 +457,9 @@ pub fn draw_calculators_left_upper(
                             .suffix("m")
                             .fixed_decimals(2),
                     )
-                    .on_hover_text("Wysokość otworu (m)")
+                    .on_hover_text(crate::i18n::t("calc.opening_h_hint"))
                     .changed();
-                if ui.small_button("✕").on_hover_text("Usuń otwór").clicked() {
+                if ui.small_button("✕").on_hover_text(crate::i18n::t("calc.remove_opening")).clicked() {
                     remove_idx = Some(idx);
                 }
             });
@@ -470,13 +480,13 @@ pub fn draw_calculators_left_upper(
 pub fn draw_calculators_left_lower(ui: &mut Ui, calc: &mut CalculatorUiState) {
     calc.ensure_up_to_date();
 
-    ui.heading("2. Płytki i Układanie");
+    ui.heading(crate::i18n::t("calc.tiles_heading"));
     ui.add_space(6.0);
 
     let mut tile_changed = false;
 
     // --- Group 1: Format i kształt płytki ---
-    ui.label(RichText::new("Format i kształt płytki").strong());
+    ui.label(RichText::new(crate::i18n::t("calc.tile_format")).strong());
     ui.add_space(4.0);
 
     egui::Grid::new("calc_tile_format_grid")
@@ -490,18 +500,18 @@ pub fn draw_calculators_left_lower(ui: &mut Ui, calc: &mut CalculatorUiState) {
             };
             let mut new_shape_idx = shape_idx;
 
-            ui.label("Kształt:");
+            ui.label(crate::i18n::t("calc.shape"));
             egui::ComboBox::from_id_salt("calc_tile_shape_kind")
                 .selected_text(match shape_idx {
-                    0 => "Prostokąt",
-                    1 => "Kwadrat",
-                    _ => "Sześciokąt (Hex)",
+                    0 => crate::i18n::t("calc.tile.rect"),
+                    1 => crate::i18n::t("calc.tile.square"),
+                    _ => crate::i18n::t("calc.tile.hex"),
                 })
                 .width(145.0)
                 .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut new_shape_idx, 0, "Prostokąt");
-                    ui.selectable_value(&mut new_shape_idx, 1, "Kwadrat");
-                    ui.selectable_value(&mut new_shape_idx, 2, "Sześciokąt (Hex)");
+                    ui.selectable_value(&mut new_shape_idx, 0, crate::i18n::t("calc.tile.rect"));
+                    ui.selectable_value(&mut new_shape_idx, 1, crate::i18n::t("calc.tile.square"));
+                    ui.selectable_value(&mut new_shape_idx, 2, crate::i18n::t("calc.tile.hex"));
                 });
             ui.end_row();
 
@@ -527,7 +537,7 @@ pub fn draw_calculators_left_lower(ui: &mut Ui, calc: &mut CalculatorUiState) {
                     let mut w_cm = *width_m * 100.0;
                     let mut h_cm = *height_m * 100.0;
 
-                    ui.label("Szerokość:");
+                    ui.label(crate::i18n::t("calc.tile_width"));
                     if ui
                         .add(
                             egui::DragValue::new(&mut w_cm)
@@ -536,7 +546,7 @@ pub fn draw_calculators_left_lower(ui: &mut Ui, calc: &mut CalculatorUiState) {
                                 .suffix(" cm")
                                 .fixed_decimals(1),
                         )
-                        .on_hover_text("Szerokość płytki w centymetrach")
+                        .on_hover_text(crate::i18n::t("calc.tile_width_hint"))
                         .changed()
                     {
                         *width_m = (w_cm * 0.01).clamp(0.02, 3.0);
@@ -544,7 +554,7 @@ pub fn draw_calculators_left_lower(ui: &mut Ui, calc: &mut CalculatorUiState) {
                     }
                     ui.end_row();
 
-                    ui.label("Wysokość:");
+                    ui.label(crate::i18n::t("calc.height"));
                     if ui
                         .add(
                             egui::DragValue::new(&mut h_cm)
@@ -553,7 +563,7 @@ pub fn draw_calculators_left_lower(ui: &mut Ui, calc: &mut CalculatorUiState) {
                                 .suffix(" cm")
                                 .fixed_decimals(1),
                         )
-                        .on_hover_text("Wysokość płytki w centymetrach")
+                        .on_hover_text(crate::i18n::t("calc.tile_height_hint"))
                         .changed()
                     {
                         *height_m = (h_cm * 0.01).clamp(0.02, 3.0);
@@ -563,7 +573,7 @@ pub fn draw_calculators_left_lower(ui: &mut Ui, calc: &mut CalculatorUiState) {
                 }
                 TileShape::Square { side_m } => {
                     let mut s_cm = *side_m * 100.0;
-                    ui.label("Bok płytki:");
+                    ui.label(crate::i18n::t("calc.tile_side"));
                     if ui
                         .add(
                             egui::DragValue::new(&mut s_cm)
@@ -572,7 +582,7 @@ pub fn draw_calculators_left_lower(ui: &mut Ui, calc: &mut CalculatorUiState) {
                                 .suffix(" cm")
                                 .fixed_decimals(1),
                         )
-                        .on_hover_text("Długość boku płytki w centymetrach")
+                        .on_hover_text(crate::i18n::t("calc.tile_side_hint"))
                         .changed()
                     {
                         *side_m = (s_cm * 0.01).clamp(0.02, 3.0);
@@ -582,7 +592,7 @@ pub fn draw_calculators_left_lower(ui: &mut Ui, calc: &mut CalculatorUiState) {
                 }
                 TileShape::Hexagon { flat_to_flat_m } => {
                     let mut d_cm = *flat_to_flat_m * 100.0;
-                    ui.label("Rozmiar (bok-bok):");
+                    ui.label(crate::i18n::t("calc.tile_flat"));
                     if ui
                         .add(
                             egui::DragValue::new(&mut d_cm)
@@ -591,7 +601,7 @@ pub fn draw_calculators_left_lower(ui: &mut Ui, calc: &mut CalculatorUiState) {
                                 .suffix(" cm")
                                 .fixed_decimals(1),
                         )
-                        .on_hover_text("Średnica wpisana (od boku do boku) w centymetrach")
+                        .on_hover_text(crate::i18n::t("calc.tile_flat_hint"))
                         .changed()
                     {
                         *flat_to_flat_m = (d_cm * 0.01).clamp(0.03, 1.5);
@@ -604,7 +614,7 @@ pub fn draw_calculators_left_lower(ui: &mut Ui, calc: &mut CalculatorUiState) {
 
     ui.add_space(6.0);
     ui.horizontal_wrapped(|ui| {
-        ui.weak("Szybki wybór:");
+        ui.weak(crate::i18n::t("calc.quick_pick"));
         let presets: &[(&str, TileShape, &str)] = &[
             (
                 "60×60",
@@ -661,7 +671,7 @@ pub fn draw_calculators_left_lower(ui: &mut Ui, calc: &mut CalculatorUiState) {
     ui.add_space(4.0);
 
     // --- Group 2: Wzór, fuga i pozycja siatki ---
-    ui.label(RichText::new("Wzór, fuga i pozycjonowanie siatki").strong());
+    ui.label(RichText::new(crate::i18n::t("calc.pattern_grout")).strong());
     ui.add_space(4.0);
 
     egui::Grid::new("calc_tile_pattern_grid")
@@ -677,22 +687,30 @@ pub fn draw_calculators_left_lower(ui: &mut Ui, calc: &mut CalculatorUiState) {
             };
             let mut new_pat_idx = pat_idx;
 
-            ui.label("Wzór ułożenia:");
+            ui.label(crate::i18n::t("calc.pattern_label"));
             egui::ComboBox::from_id_salt("calc_tile_pattern_combo")
                 .selected_text(match pat_idx {
-                    0 => "Prosty (Grid)",
-                    1 => "Mijanka / Cegiełka",
-                    2 => "Karo 45°",
-                    3 => "Jodełka",
-                    _ => "Plaster miodu (Hex)",
+                    0 => crate::i18n::t("calc.pattern.grid"),
+                    1 => crate::i18n::t("calc.pattern.bond"),
+                    2 => crate::i18n::t("calc.pattern.diamond"),
+                    3 => crate::i18n::t("calc.pattern.herringbone"),
+                    _ => crate::i18n::t("calc.pattern.hex"),
                 })
                 .width(145.0)
                 .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut new_pat_idx, 0, "Prosty (Grid)");
-                    ui.selectable_value(&mut new_pat_idx, 1, "Mijanka / Cegiełka");
-                    ui.selectable_value(&mut new_pat_idx, 2, "Karo 45°");
-                    ui.selectable_value(&mut new_pat_idx, 3, "Jodełka");
-                    ui.selectable_value(&mut new_pat_idx, 4, "Plaster miodu (Hex)");
+                    ui.selectable_value(&mut new_pat_idx, 0, crate::i18n::t("calc.pattern.grid"));
+                    ui.selectable_value(&mut new_pat_idx, 1, crate::i18n::t("calc.pattern.bond"));
+                    ui.selectable_value(
+                        &mut new_pat_idx,
+                        2,
+                        crate::i18n::t("calc.pattern.diamond"),
+                    );
+                    ui.selectable_value(
+                        &mut new_pat_idx,
+                        3,
+                        crate::i18n::t("calc.pattern.herringbone"),
+                    );
+                    ui.selectable_value(&mut new_pat_idx, 4, crate::i18n::t("calc.pattern.hex"));
                 });
             ui.end_row();
 
@@ -709,11 +727,11 @@ pub fn draw_calculators_left_lower(ui: &mut Ui, calc: &mut CalculatorUiState) {
 
             if let TilePattern::RunningBond { ref mut offset_ratio } = calc.tile_editor.config.pattern
             {
-                ui.label("Przesunięcie rzędów:");
+                ui.label(crate::i18n::t("calc.row_offset"));
                 ui.horizontal(|ui| {
                     if ui
                         .selectable_label((*offset_ratio - 0.5).abs() < 0.02, "1/2 (50%)")
-                        .on_hover_text("Przesunięcie co drugiego rzędu o połowę długości płytki")
+                        .on_hover_text(crate::i18n::t("calc.offset_half_hint"))
                         .clicked()
                     {
                         *offset_ratio = 0.5;
@@ -721,7 +739,7 @@ pub fn draw_calculators_left_lower(ui: &mut Ui, calc: &mut CalculatorUiState) {
                     }
                     if ui
                         .selectable_label((*offset_ratio - 0.333).abs() < 0.02, "1/3 (33%)")
-                        .on_hover_text("Przesunięcie kolejnych rzędów o 1/3 długości płytki")
+                        .on_hover_text(crate::i18n::t("calc.offset_third_hint"))
                         .clicked()
                     {
                         *offset_ratio = 0.333;
@@ -731,7 +749,7 @@ pub fn draw_calculators_left_lower(ui: &mut Ui, calc: &mut CalculatorUiState) {
                 ui.end_row();
             }
 
-            ui.label("Szerokość fugi:");
+            ui.label(crate::i18n::t("calc.grout"));
             tile_changed |= ui
                 .add(
                     egui::DragValue::new(&mut calc.tile_editor.config.grout_mm)
@@ -740,11 +758,11 @@ pub fn draw_calculators_left_lower(ui: &mut Ui, calc: &mut CalculatorUiState) {
                         .suffix(" mm")
                         .fixed_decimals(1),
                 )
-                .on_hover_text("Szerokość spoiny (fugi) w milimetrach")
+                .on_hover_text(crate::i18n::t("calc.grout_hint"))
                 .changed();
             ui.end_row();
 
-            ui.label("Kąt obrotu siatki:");
+            ui.label(crate::i18n::t("calc.rotation"));
             tile_changed |= ui
                 .add(
                     egui::DragValue::new(&mut calc.tile_editor.config.rotation_deg)
@@ -753,14 +771,14 @@ pub fn draw_calculators_left_lower(ui: &mut Ui, calc: &mut CalculatorUiState) {
                         .suffix("°")
                         .fixed_decimals(0),
                 )
-                .on_hover_text("Obrót całej siatki płytek w stopniach")
+                .on_hover_text(crate::i18n::t("calc.rotation_hint"))
                 .changed();
             ui.end_row();
 
             let mut off_x_cm = calc.tile_editor.config.origin_offset.x * 100.0;
             let mut off_y_cm = calc.tile_editor.config.origin_offset.y * 100.0;
 
-            ui.label("Offset X / Y:");
+            ui.label(crate::i18n::t("calc.offset_xy"));
             ui.horizontal(|ui| {
                 if ui
                     .add(
@@ -771,7 +789,7 @@ pub fn draw_calculators_left_lower(ui: &mut Ui, calc: &mut CalculatorUiState) {
                             .suffix(" cm")
                             .fixed_decimals(1),
                     )
-                    .on_hover_text("Poziome przesunięcie siatki startowej (w cm)")
+                    .on_hover_text(crate::i18n::t("calc.offset_x_hint"))
                     .changed()
                 {
                     calc.tile_editor.config.origin_offset.x = off_x_cm * 0.01;
@@ -786,7 +804,7 @@ pub fn draw_calculators_left_lower(ui: &mut Ui, calc: &mut CalculatorUiState) {
                             .suffix(" cm")
                             .fixed_decimals(1),
                     )
-                    .on_hover_text("Pionowe przesunięcie siatki startowej (w cm)")
+                    .on_hover_text(crate::i18n::t("calc.offset_y_hint"))
                     .changed()
                 {
                     calc.tile_editor.config.origin_offset.y = off_y_cm * 0.01;
@@ -825,14 +843,14 @@ pub fn draw_calculators_left_lower(ui: &mut Ui, calc: &mut CalculatorUiState) {
     ui.add_space(4.0);
 
     // --- Group 3: Zapas, opakowania i odzysk odpadów ---
-    ui.label(RichText::new("Odzysk odpadów i zakup").strong());
+    ui.label(RichText::new(crate::i18n::t("calc.offcut_heading")).strong());
     ui.add_space(4.0);
 
     egui::Grid::new("calc_tile_purchase_grid")
         .num_columns(2)
         .spacing([10.0, 8.0])
         .show(ui, |ui| {
-            ui.label("Zapas zakupowy:");
+            ui.label(crate::i18n::t("calc.waste_margin"));
             tile_changed |= ui
                 .add(
                     egui::DragValue::new(&mut calc.tile_editor.config.waste_margin_pct)
@@ -841,11 +859,11 @@ pub fn draw_calculators_left_lower(ui: &mut Ui, calc: &mut CalculatorUiState) {
                         .suffix(" %")
                         .fixed_decimals(0),
                 )
-                .on_hover_text("Procentowy zapas doliczany do zamówienia")
+                .on_hover_text(crate::i18n::t("calc.waste_hint"))
                 .changed();
             ui.end_row();
 
-            ui.label("Sztuk w paczce:");
+            ui.label(crate::i18n::t("calc.pack_size"));
             tile_changed |= ui
                 .add(
                     egui::DragValue::new(&mut calc.tile_editor.config.tiles_per_box)
@@ -853,7 +871,7 @@ pub fn draw_calculators_left_lower(ui: &mut Ui, calc: &mut CalculatorUiState) {
                         .range(1..=100)
                         .suffix(" szt."),
                 )
-                .on_hover_text("Liczba sztuk w jednym opakowaniu handlowym")
+                .on_hover_text(crate::i18n::t("calc.pack_hint"))
                 .changed();
             ui.end_row();
         });
@@ -870,7 +888,7 @@ pub fn draw_calculators_left_lower(ui: &mut Ui, calc: &mut CalculatorUiState) {
             tile_changed |= ui
                 .checkbox(
                     &mut calc.tile_editor.config.reuse_offcuts,
-                    RichText::new("Użyj ponownie uciętych fragmentów").strong(),
+                    RichText::new(crate::i18n::t("calc.reuse_offcuts")).strong(),
                 )
                 .on_hover_text(
                     "Steruje tym, czy odcięty kawałek płytki wystającej poza obrys powierzchni może zostać użyty ponownie w innym miejscu.\n\n• Włączone: Algorytm paruje docinki z dostępnymi odpadami (z uwzględnieniem 3% straty na rzaz tarczy), zmniejszając liczbę potrzebnych płytek (docinki oznaczone jako 'Z odzysku').\n• Wyłączone: Każda docinka przy krawędzi wymaga nowej, pełnej płytki (bezpieczniejsze przy płytkach z kierunkowym wzorem).",
@@ -919,7 +937,7 @@ pub fn draw_calculators_right_upper(ui: &mut Ui, calc: &mut CalculatorUiState) {
     let m = &calc.surface_editor.metrics;
     let s = &calc.tile_editor.result.summary;
 
-    ui.heading("Wyniki");
+    ui.heading(crate::i18n::t("calc.results"));
     match &calc.surface_editor.source_mode {
         SurfaceSourceMode::ManualStandalone => {
             ui.colored_label(
@@ -944,7 +962,12 @@ pub fn draw_calculators_right_upper(ui: &mut Ui, calc: &mut CalculatorUiState) {
                 } else {
                     Color32::from_rgb(105, 230, 155)
                 },
-                format!("🏠 {} · {}{}", room_name, surface.label(), suffix),
+                format!(
+                    "🏠 {} · {}{}",
+                    room_name,
+                    crate::i18n::surface_kind_label(*surface, domain::WallSide::North),
+                    suffix
+                ),
             );
         }
     }
@@ -958,7 +981,7 @@ pub fn draw_calculators_right_upper(ui: &mut Ui, calc: &mut CalculatorUiState) {
         .inner_margin(egui::Margin::same(8))
         .show(ui, |ui| {
             ui.label(
-                RichText::new("Powierzchnia (m²)")
+                RichText::new(crate::i18n::t("calc.area_m2"))
                     .color(Color32::from_rgb(135, 195, 255))
                     .strong(),
             );
@@ -1007,7 +1030,7 @@ pub fn draw_calculators_right_upper(ui: &mut Ui, calc: &mut CalculatorUiState) {
         .inner_margin(egui::Margin::same(8))
         .show(ui, |ui| {
             ui.label(
-                RichText::new("Zapotrzebowanie na Płytki")
+                RichText::new(crate::i18n::t("calc.tile_demand"))
                     .color(Color32::from_rgb(95, 225, 175))
                     .strong(),
             );
@@ -1068,8 +1091,8 @@ pub fn draw_calculators_right_upper(ui: &mut Ui, calc: &mut CalculatorUiState) {
 pub fn draw_calculators_right_lower(ui: &mut Ui, calc: &mut CalculatorUiState) {
     calc.ensure_up_to_date();
 
-    ui.heading("Widok 2D");
-    ui.checkbox(&mut calc.tile_editor.show_tiles_overlay, "Pokaż układ płytek");
+    ui.heading(crate::i18n::t("calc.view_2d"));
+    ui.checkbox(&mut calc.tile_editor.show_tiles_overlay, crate::i18n::t("calc.show_tiles"));
     ui.indent("tile_overlay_sub_options", |ui| {
         ui.add_enabled_ui(calc.tile_editor.show_tiles_overlay, |ui| {
             ui.checkbox(
@@ -1086,8 +1109,8 @@ pub fn draw_calculators_right_lower(ui: &mut Ui, calc: &mut CalculatorUiState) {
             );
         });
     });
-    ui.checkbox(&mut calc.tile_editor.show_dimensions, "Wymiary krawędzi");
-    ui.checkbox(&mut calc.tile_editor.show_grid, "Siatka metryczna");
+    ui.checkbox(&mut calc.tile_editor.show_dimensions, crate::i18n::t("calc.show_dims"));
+    ui.checkbox(&mut calc.tile_editor.show_grid, crate::i18n::t("calc.show_grid"));
 
     ui.separator();
 
@@ -1129,7 +1152,13 @@ fn summary_kv_row(ui: &mut Ui, label: &str, value: &str, value_color: Color32) {
     });
 }
 
-fn dim_slider_row(ui: &mut Ui, label: &str, val: &mut f32, min: f32, max: f32) -> bool {
+fn dim_slider_row(
+    ui: &mut Ui,
+    label: impl Into<egui::WidgetText>,
+    val: &mut f32,
+    min: f32,
+    max: f32,
+) -> bool {
     let mut changed = false;
     ui.horizontal(|ui| {
         ui.label(label);

@@ -44,29 +44,21 @@ impl SurfaceEditTool {
         SurfaceEditTool::PanView,
     ];
 
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            Self::SelectMoveVertex => "Przesuń narożnik / otwór",
-            Self::AddVertexOnEdge => "Dodaj punkt na krawędzi",
-            Self::DrawRectCutout => "Rysuj otwór (wycięcie)",
-            Self::PanView => "Przesuwaj widok (Pan)",
+            Self::SelectMoveVertex => crate::i18n::t("calc.tool.move"),
+            Self::AddVertexOnEdge => crate::i18n::t("calc.tool.add"),
+            Self::DrawRectCutout => crate::i18n::t("calc.tool.cutout"),
+            Self::PanView => crate::i18n::t("calc.tool.pan"),
         }
     }
 
-    pub fn tooltip(self) -> &'static str {
+    pub fn tooltip(self) -> String {
         match self {
-            Self::SelectMoveVertex => {
-                "Przeciągnij wierzchołek wielokąta lub prostokąt otworu (drzwi/okna/wnęki) na płótnie 2D."
-            }
-            Self::AddVertexOnEdge => {
-                "Kliknij na dowolną krawędź powierzchni, aby podzielić ją i dodać nowy narożnik."
-            }
-            Self::DrawRectCutout => {
-                "Przeciągnij prostokąt wewnątrz powierzchni, aby wyciąć otwór (np. okno, drzwi, wnękę)."
-            }
-            Self::PanView => {
-                "Przeciągnij lewym przyciskiem myszy (lub kółkiem/prawym przyciskiem), aby przesuwać widok."
-            }
+            Self::SelectMoveVertex => crate::i18n::t("calc.tool.move_tip"),
+            Self::AddVertexOnEdge => crate::i18n::t("calc.tool.add_tip"),
+            Self::DrawRectCutout => crate::i18n::t("calc.tool.cutout_tip"),
+            Self::PanView => crate::i18n::t("calc.tool.pan_tip"),
         }
     }
 }
@@ -114,7 +106,7 @@ impl Default for SurfaceEditorState {
             active_tool: SurfaceEditTool::SelectMoveVertex,
             snap_grid_m: 0.05,
             snap_enabled: true,
-            surface_name: "Własna powierzchnia (poza projektem)".to_string(),
+            surface_name: crate::i18n::t("calc.standalone_name").to_string(),
             polygon,
             metrics,
             import_room_id: None,
@@ -178,7 +170,7 @@ impl SurfaceEditorState {
     /// Switch back to standalone manual surface mode (detached from any project room).
     pub fn switch_to_manual_standalone(&mut self) {
         self.source_mode = SurfaceSourceMode::ManualStandalone;
-        self.surface_name = "Własna powierzchnia (poza projektem)".to_string();
+        self.surface_name = crate::i18n::t("calc.standalone_name").to_string();
     }
 
     /// Add a new opening / cutout with sensible default dimensions.

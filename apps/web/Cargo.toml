@@ -31,6 +31,7 @@ base64 = { workspace = true }
 bevy = { workspace = true }
 bevy_egui = { workspace = true }
 image = { workspace = true }
+rust-i18n = "4"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 bevy-wicon = "0.20.0"

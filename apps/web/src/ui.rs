@@ -15,6 +15,7 @@ use crate::ai_client::{
     AiUiState, begin_floor_plan_upload, begin_furniture_photo_analyze, import_product_url,
     start_floor_analyze, submit_manual_furniture,
 };
+use crate::i18n::{self, AppLocale, t, t_args, t_fmt};
 use crate::image3d_client::{
     Image3dUiState, UiModelKind, UiScaleMode, approve_preview_to_library, cancel_local_3d_job,
     delete_server_furniture_library_item, pick_furniture_photo, refresh_image3d_status,
@@ -67,6 +68,7 @@ pub fn draw_shell(
     mut journey: &mut JourneyState,
     mut print_export: &mut PrintExportState,
     calculators: &mut crate::calculators::CalculatorUiState,
+    locale: &mut AppLocale,
     focus: [f32; 3],
     viewport_hole: &mut EguiViewportHole,
     preview3d: &Preview3dPass,
@@ -89,15 +91,15 @@ pub fn draw_shell(
             ui.separator();
 
             if ui
-                .button("Save")
-                .on_hover_text("Save current project (local file / browser storage)")
+                .button(t("menu.save"))
+                .on_hover_text(t("menu.save_hint"))
                 .clicked()
             {
                 save_local(&mut workspace, &mut persist, focus, None);
             }
             if ui
-                .button("Load")
-                .on_hover_text("Load project JSON")
+                .button(t("menu.load"))
+                .on_hover_text(t("menu.load_hint"))
                 .clicked()
             {
                 if let Some(path) = pick_open_path() {
@@ -106,18 +108,37 @@ pub fn draw_shell(
             }
 
             ui.separator();
+            ui.add_enabled_ui(true, |ui| {
+                let is_pl = locale.is_pl();
+                if ui
+                    .selectable_label(is_pl, t("menu.lang_pl"))
+                    .on_hover_text(t("menu.lang_hint"))
+                    .clicked()
+                {
+                    locale.set_and_persist(i18n::LOCALE_PL);
+                }
+                if ui
+                    .selectable_label(!is_pl, t("menu.lang_en"))
+                    .on_hover_text(t("menu.lang_hint"))
+                    .clicked()
+                {
+                    locale.set_and_persist(i18n::LOCALE_EN);
+                }
+            });
+
+            ui.separator();
 
             let can_undo = workspace.history.can_undo();
             let can_redo = workspace.history.can_redo();
             if ui
-                .add_enabled(can_undo, egui::Button::new("Undo"))
+                .add_enabled(can_undo, egui::Button::new(crate::i18n::t("menu.undo")))
                 .on_hover_text("Ctrl+Z")
                 .clicked()
             {
                 workspace.undo();
             }
             if ui
-                .add_enabled(can_redo, egui::Button::new("Redo"))
+                .add_enabled(can_redo, egui::Button::new(crate::i18n::t("menu.redo")))
                 .on_hover_text("Ctrl+Y")
                 .clicked()
             {
@@ -132,11 +153,11 @@ pub fn draw_shell(
                 if ui
                     .selectable_label(mode == ViewMode::TopDown2D, "2D")
                     .on_hover_text(if journey_active {
-                        "2D is disabled during Journey"
+                        crate::i18n::t("menu.view_2d_journey_disabled")
                     } else if calculators_active {
-                        "2D/3D scene view toggle is disabled in Calculators"
+                        crate::i18n::t("menu.view_disabled_calculators")
                     } else {
-                        "Top-down plan (V / 2)"
+                        crate::i18n::t("menu.view_2d_hint")
                     })
                     .clicked()
                 {
@@ -147,9 +168,9 @@ pub fn draw_shell(
                 if ui
                     .selectable_label(mode == ViewMode::Perspective3D, "3D")
                     .on_hover_text(if calculators_active {
-                        "2D/3D scene view toggle is disabled in Calculators"
+                        crate::i18n::t("menu.view_disabled_calculators")
                     } else {
-                        "Perspective (V / 3)"
+                        crate::i18n::t("menu.view_3d_hint")
                     })
                     .clicked()
                 {
@@ -159,22 +180,22 @@ pub fn draw_shell(
 
             if !journey_active && workflow.stage == WorkflowStage::Furnish {
                 ui.separator();
-                ui.checkbox(&mut workspace.editor.snap.show_guides, "Guides")
-                    .on_hover_text("Linijki pomocnicze podczas przesuwania mebli");
+                ui.checkbox(&mut workspace.editor.snap.show_guides, crate::i18n::t("menu.guides"))
+                    .on_hover_text(crate::i18n::t("menu.guides_hint"));
             }
 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let upd_label = if let Some(st) = &persist.updater.last_status
                     && st.update_available
                 {
-                    format!("⬆ Update v{}", st.latest_version)
+                    t_fmt("menu.update_available", "version", &st.latest_version)
                 } else {
-                    format!("v{} · Updates", env!("CARGO_PKG_VERSION"))
+                    t_fmt("menu.updates", "version", env!("CARGO_PKG_VERSION"))
                 };
                 if ui
                     .button(upd_label)
                     .on_hover_text(
-                        "Check for application updates on GitHub Releases (projects & generated 3D models are preserved)",
+                        crate::i18n::t("menu.updates_hint"),
                     )
                     .clicked()
                 {
@@ -185,7 +206,7 @@ pub fn draw_shell(
                     }
                 }
                 ui.separator();
-                ui.label(format!("Phase 8 · {COORDINATE_SYSTEM}"));
+                ui.label(t_fmt("menu.phase", "coord", COORDINATE_SYSTEM));
             });
         });
     });
@@ -202,50 +223,50 @@ pub fn draw_shell(
             let stage_buttons = ui.horizontal(|ui| {
                 let stage = workflow.stage;
                 if ui
-                    .selectable_label(stage == WorkflowStage::Project, "Project")
-                    .on_hover_text("Import a floor plan or open a saved project")
+                    .selectable_label(stage == WorkflowStage::Project, crate::i18n::t("workflow.project"))
+                    .on_hover_text(crate::i18n::t("workflow.project_hint"))
                     .clicked()
                 {
                     workflow.go_project(&mut workspace);
                 }
                 if ui
-                    .selectable_label(stage == WorkflowStage::Layout, "Layout")
-                    .on_hover_text("Edit walls and room geometry")
+                    .selectable_label(stage == WorkflowStage::Layout, crate::i18n::t("workflow.layout"))
+                    .on_hover_text(crate::i18n::t("workflow.layout_hint"))
                     .clicked()
                 {
                     workflow.go_layout(&mut workspace);
                 }
                 if ui
-                    .selectable_label(stage == WorkflowStage::Decorate, "Decorate")
-                    .on_hover_text("Paint floors, walls, and ceilings")
+                    .selectable_label(stage == WorkflowStage::Decorate, crate::i18n::t("workflow.decorate"))
+                    .on_hover_text(crate::i18n::t("workflow.decorate_hint"))
                     .clicked()
                 {
                     workflow.go_decorate(&mut workspace);
                 }
                 if ui
-                    .selectable_label(stage == WorkflowStage::Furnish, "Furnish")
-                    .on_hover_text("Place and arrange furniture")
+                    .selectable_label(stage == WorkflowStage::Furnish, crate::i18n::t("workflow.furnish"))
+                    .on_hover_text(crate::i18n::t("workflow.furnish_hint"))
                     .clicked()
                 {
                     workflow.go_furnish(&mut workspace);
                 }
                 if ui
-                    .selectable_label(stage == WorkflowStage::Calculators, "Calculators")
-                    .on_hover_text("Surface area (m²) and tile layout calculators")
+                    .selectable_label(stage == WorkflowStage::Calculators, crate::i18n::t("workflow.calculators"))
+                    .on_hover_text(crate::i18n::t("workflow.calculators_hint"))
                     .clicked()
                 {
                     workflow.go_calculators(&mut workspace);
                 }
                 if ui
-                    .selectable_label(stage == WorkflowStage::Journey, "Journey")
-                    .on_hover_text("Walk through the project in first person")
+                    .selectable_label(stage == WorkflowStage::Journey, crate::i18n::t("workflow.journey"))
+                    .on_hover_text(crate::i18n::t("workflow.journey_hint"))
                     .clicked()
                 {
                     workflow.go_journey(&mut workspace);
                 }
                 if ui
-                    .selectable_label(stage == WorkflowStage::Export, "Export")
-                    .on_hover_text("Generate a printable PDF of the plan")
+                    .selectable_label(stage == WorkflowStage::Export, crate::i18n::t("workflow.export"))
+                    .on_hover_text(crate::i18n::t("workflow.export_hint"))
                     .clicked()
                 {
                     workflow.go_export(&mut workspace);
@@ -386,7 +407,7 @@ pub fn draw_shell(
             (vp.center().x - ai_w * 0.5).max(vp.left() + 16.0),
             (vp.center().y - ai_h * 0.5).max(vp.top() + 16.0),
         );
-        egui::Window::new("AI / import")
+        egui::Window::new(crate::i18n::t("dialog.ai_import_title"))
             .open(&mut open)
             .collapsible(false)
             .resizable(true)
@@ -398,7 +419,7 @@ pub fn draw_shell(
                     furnish_ai_panel(ui, &mut workspace, &mut persist, &mut ai, &mut image3d);
                 });
                 ui.separator();
-                if ui.button("Close").clicked() {
+                if ui.button(crate::i18n::t("dialog.close")).clicked() {
                     request_close = true;
                 }
             });
@@ -422,7 +443,7 @@ pub fn draw_shell(
             (vp.center().y - lib_h * 0.5 + 20.0).max(vp.top() + 16.0),
         );
         library_thumbs.drain_inbox(&ctx);
-        egui::Window::new("Furniture library")
+        egui::Window::new(crate::i18n::t("dialog.furniture_library_title"))
             .open(&mut open)
             .collapsible(false)
             .resizable(true)
@@ -439,7 +460,7 @@ pub fn draw_shell(
                     library_thumbs,
                 );
                 ui.separator();
-                if ui.button("Close").clicked() {
+                if ui.button(crate::i18n::t("dialog.close")).clicked() {
                     request_close = true;
                 }
             });
@@ -453,7 +474,8 @@ pub fn draw_shell(
         let file_name = path
             .file_name()
             .and_then(|n| n.to_str())
-            .unwrap_or("this project");
+            .map(|s| s.to_string())
+            .unwrap_or_else(|| t("dialog.this_project"));
         let mut open = true;
         let mut confirm = false;
         let mut cancel = false;
@@ -464,7 +486,7 @@ pub fn draw_shell(
             (vp.center().x - del_w * 0.5).max(vp.left() + 16.0),
             (vp.center().y - del_h * 0.5).max(vp.top() + 16.0),
         );
-        egui::Window::new("Delete project?")
+        egui::Window::new(crate::i18n::t("dialog.delete_project_title"))
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
@@ -472,16 +494,16 @@ pub fn draw_shell(
             .default_pos(del_pos)
             .order(egui::Order::Foreground)
             .show(&ctx, |ui| {
-                ui.label("This cannot be undone.");
+                ui.label(crate::i18n::t("dialog.cannot_undo"));
                 ui.label(egui::RichText::new(file_name).strong());
                 ui.separator();
                 ui.horizontal(|ui| {
-                    if ui.button("Cancel").clicked() {
+                    if ui.button(crate::i18n::t("dialog.cancel")).clicked() {
                         cancel = true;
                     }
                     if ui
                         .button(
-                            egui::RichText::new("Delete")
+                            egui::RichText::new(crate::i18n::t("dialog.delete"))
                                 .color(egui::Color32::from_rgb(220, 90, 90)),
                         )
                         .clicked()
@@ -502,23 +524,24 @@ pub fn draw_shell(
         let mut open = persist.updater.dialog_open;
         let mut trigger_check = false;
         let mut trigger_apply = false;
-        egui::Window::new("Application Updates (GitHub Releases)")
+        egui::Window::new(crate::i18n::t("dialog.updates_title"))
             .open(&mut open)
             .collapsible(false)
             .resizable(true)
             .default_width(480.0)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(&ctx, |ui| {
-                ui.label(format!(
-                    "Installed version: v{}",
-                    env!("CARGO_PKG_VERSION")
+                ui.label(t_fmt(
+                    "dialog.installed_version",
+                    "version",
+                    env!("CARGO_PKG_VERSION"),
                 ));
                 ui.horizontal(|ui| {
-                    ui.label("GitHub repo:");
+                    ui.label(crate::i18n::t("dialog.github_repo"));
                     ui.text_edit_singleline(&mut persist.updater.repo_override);
                     let busy = persist.updater.checking || persist.updater.applying;
                     if ui
-                        .add_enabled(!busy, egui::Button::new("Check for updates"))
+                        .add_enabled(!busy, egui::Button::new(crate::i18n::t("dialog.check_updates")))
                         .clicked()
                     {
                         trigger_check = true;
@@ -526,7 +549,7 @@ pub fn draw_shell(
                 });
                 ui.separator();
                 ui.weak(
-                    "Guarantee: Updates replace only `app/` binaries and scripts. Your saved projects (`data/projects`, `data/server-projects`), generated 3D GLB furniture models (`data/assets/uploads/furniture-assets`), and AI weights (`models/`) are never overwritten.",
+                    crate::i18n::t("dialog.updates_guarantee"),
                 );
                 ui.separator();
 
@@ -541,9 +564,9 @@ pub fn draw_shell(
 
                 if let Some(st) = persist.updater.last_status.clone() {
                     ui.add_space(6.0);
-                    ui.label(format!("Latest release: v{}", st.latest_version));
+                    ui.label(t_fmt("dialog.latest_release", "version", &st.latest_version));
                     if let Some(asset) = &st.asset_name {
-                        ui.weak(format!("Update package: {asset}"));
+                        ui.weak(t_fmt("dialog.update_package", "asset", asset));
                     }
                     if let Some(notes) = &st.notes
                         && !notes.trim().is_empty()
@@ -564,20 +587,21 @@ pub fn draw_shell(
                         if ui
                             .add_enabled(
                                 can_apply,
-                                egui::Button::new(format!(
-                                    "Download & Install v{} (Safe Update)",
-                                    st.latest_version
+                                egui::Button::new(t_fmt(
+                                    "dialog.download_install",
+                                    "version",
+                                    &st.latest_version,
                                 )),
                             )
                             .on_hover_text(
-                                "Saves your current project, downloads AppUpdate.zip, verifies SHA-256, updates app/, and restarts Interior Designer.",
+                                crate::i18n::t("dialog.download_install_hint"),
                             )
                             .clicked()
                         {
                             trigger_apply = true;
                         }
                         if let Some(url) = &st.release_url {
-                            ui.hyperlink_to("View on GitHub", url);
+                            ui.hyperlink_to(crate::i18n::t("dialog.view_on_github"), url);
                         }
                     });
                 }
@@ -598,67 +622,77 @@ pub fn draw_shell(
         ui.horizontal(|ui| {
             match workflow.stage {
                 WorkflowStage::Project => {
-                    ui.label("Project: open saved · or Upload / Analyze · preview opens Layout");
+                    ui.label(crate::i18n::t("status.hint.project"));
                 }
                 WorkflowStage::Layout => {
-                    ui.label("Layout: edit rooms · then Decorate, Furnish, or Journey");
+                    ui.label(crate::i18n::t("status.hint.layout"));
                 }
                 WorkflowStage::Decorate => {
                     ui.label(
-                        "Decorate: click a surface or pick from the list · color / preset / upload texture",
+                        crate::i18n::t("status.hint.decorate"),
                     );
                 }
                 WorkflowStage::Furnish => {
                     ui.label(
-                        "LMB: select/drag · Shift+LMB: multi · Esc: deselect · Q/E: rotate · Ctrl+Z/Y: undo/redo · V: 2D/3D",
+                        crate::i18n::t("status.hint.furnish"),
                     );
                 }
                 WorkflowStage::Calculators => {
                     ui.label(
-                        "Calculators: 1. Surface Area (m²) · 2. Tile Layout & Offcut Reuse · Green: full uncut tiles · Yellow: high cut-density zones",
+                        crate::i18n::t("status.hint.calculators"),
                     );
                 }
                 WorkflowStage::Journey => {
                     ui.label(
-                        "WASD: walk · Shift: sprint · LMB: look · Esc: release look · walls & furniture block",
+                        crate::i18n::t("status.hint.journey"),
                     );
                 }
                 WorkflowStage::Export => {
                     ui.label(
-                        "Export: choose A3/A4 · Vector or Blueprint capture · Generate PDF",
+                        crate::i18n::t("status.hint.export"),
                     );
                 }
             }
             ui.separator();
-            ui.label(format!("View: {}", workspace.editor.view_mode.label()));
+            ui.label(t_fmt(
+                "status.view",
+                "mode",
+                workspace.editor.view_mode.label(),
+            ));
             ui.separator();
             {
-                let north_label = match workspace.north_face {
-                    WallSide::South => "plan top",
-                    WallSide::North => "plan bottom",
-                    WallSide::West => "plan left",
-                    WallSide::East => "plan right",
-                };
+                let north_label = i18n::north_status_label(workspace.north_face);
                 if workspace.lighting_enabled {
                     let h = workspace.time_of_day.floor() as u32;
                     let m = ((workspace.time_of_day.fract() * 60.0).round() as u32).min(59);
-                    let period = sample_sun(
-                        workspace.time_of_day,
-                        WallSide::north_yaw_radians(workspace.north_face),
-                    )
-                    .period
-                    .label();
-                    ui.weak(format!("N: {north_label} · {h:02}:{m:02} ({period})"));
+                    let period = i18n::sun_period_label(
+                        sample_sun(
+                            workspace.time_of_day,
+                            WallSide::north_yaw_radians(workspace.north_face),
+                        )
+                        .period,
+                    );
+                    let time = format!("{h:02}:{m:02}");
+                    ui.weak(t_args(
+                        "status.north_lighting_on",
+                        &[
+                            ("north", &north_label),
+                            ("time", &time),
+                            ("period", &period),
+                        ],
+                    ));
                 } else {
-                    ui.weak(format!("N: {north_label} · Lighting off"));
+                    ui.weak(t_fmt("status.north_lighting_off", "north", &north_label));
                 }
             }
             ui.separator();
-            ui.weak(format!(
-                "{} room(s) · {} furniture · undo {}",
-                workspace.rooms.len(),
-                workspace.furniture.len(),
-                workspace.history.undo_len()
+            ui.weak(t_args(
+                "status.counts",
+                &[
+                    ("rooms", &workspace.rooms.len().to_string()),
+                    ("furniture", &workspace.furniture.len().to_string()),
+                    ("undo", &workspace.history.undo_len().to_string()),
+                ],
             ));
             ui.separator();
             if persist.last_error.is_some() {
@@ -781,9 +815,9 @@ fn project_left_upper(
     ai: &mut AiUiState,
     camera_focus: [f32; 3],
 ) {
-    ui.heading("Project");
+    ui.heading(crate::i18n::t("workflow.project"));
     ui.horizontal(|ui| {
-        ui.label("Name");
+        ui.label(crate::i18n::t("project.name"));
         let mut name = workspace.project.name.clone();
         if ui.text_edit_singleline(&mut name).changed() {
             workspace.project.name = name;
@@ -798,11 +832,11 @@ fn project_left_upper(
 
     ui.separator();
     ui.horizontal(|ui| {
-        ui.heading("Saved projects");
+        ui.heading(crate::i18n::t("project.saved_heading"));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui
-                .small_button("Open file...")
-                .on_hover_text("Open a project JSON from disk / picker")
+                .small_button(crate::i18n::t("project.open_file"))
+                .on_hover_text(crate::i18n::t("project.open_file_hint"))
                 .clicked()
             {
                 if let Some(path) = pick_open_path() {
@@ -811,12 +845,12 @@ fn project_left_upper(
             }
         });
     });
-    ui.weak("Open a saved file, or delete ones you no longer need.");
+    ui.weak(crate::i18n::t("project.open_hint"));
 
     let locals = list_local_projects();
     let current = persist.last_local_path.clone();
     if locals.is_empty() {
-        ui.weak("No local projects yet — Save from the menubar to create one.");
+        ui.weak(crate::i18n::t("project.none_yet"));
     } else {
         let mut load_path: Option<PathBuf> = None;
         let mut ask_delete: Option<PathBuf> = None;
@@ -837,7 +871,7 @@ fn project_left_upper(
                                     };
                                     ui.label(egui::RichText::new(title).strong());
                                     if entry.is_autosave {
-                                        ui.weak("Crash-recovery snapshot");
+                                        ui.weak(crate::i18n::t("project.crash_recovery"));
                                     } else {
                                         ui.weak(&entry.file_name);
                                     }
@@ -846,15 +880,15 @@ fn project_left_upper(
                                     egui::Layout::right_to_left(egui::Align::Center),
                                     |ui| {
                                         if ui
-                                            .small_button("Delete")
-                                            .on_hover_text("Delete this saved project...")
+                                            .small_button(crate::i18n::t("dialog.delete"))
+                                            .on_hover_text(crate::i18n::t("project.delete_hint"))
                                             .clicked()
                                         {
                                             ask_delete = Some(entry.path.clone());
                                         }
                                         if ui
-                                            .button("Open")
-                                            .on_hover_text("Load this project")
+                                            .button(crate::i18n::t("project.open"))
+                                            .on_hover_text(crate::i18n::t("project.load_hint"))
                                             .clicked()
                                         {
                                             load_path = Some(entry.path.clone());
@@ -874,7 +908,7 @@ fn project_left_upper(
         }
     }
 
-    if !persist.status.is_empty() && persist.status != "Ready" {
+    if !persist.status.is_empty() && persist.status != crate::i18n::t("status.ready") {
         ui.add_space(4.0);
         let err = persist.last_error.is_some() || status_looks_error(&persist.status);
         if err {
@@ -891,25 +925,25 @@ fn project_left_upper(
 }
 
 fn project_left_lower(ui: &mut Ui) {
-    ui.heading("Selection");
-    ui.weak("Project tools live above. Open Layout after analyzing a floor plan.");
+    ui.heading(crate::i18n::t("project.selection"));
+    ui.weak(crate::i18n::t("project.tools_below"));
 }
 
 fn project_right_lower(ui: &mut Ui, workspace: &mut Workspace, workflow: &mut WorkflowState) {
-    ui.heading("Show / Hide");
+    ui.heading(crate::i18n::t("project.show_hide"));
     show_hide_common(ui, workspace, workflow);
 }
 
 fn orientation_lighting_panel(ui: &mut Ui, workspace: &mut Workspace) {
-    ui.heading("Orientation & lighting");
+    ui.heading(crate::i18n::t("project.orientation"));
 
-    ui.label("True north faces");
+    ui.label(crate::i18n::t("project.true_north"));
     let mut north = workspace.north_face;
     egui::ComboBox::from_id_salt("north_face")
-        .selected_text(north.plan_edge_label())
+        .selected_text(i18n::wall_edge_label(north))
         .show_ui(ui, |ui| {
             for face in WallSide::ALL {
-                ui.selectable_value(&mut north, face, face.plan_edge_label());
+                ui.selectable_value(&mut north, face, i18n::wall_edge_label(face));
             }
         });
     if north != workspace.north_face {
@@ -944,8 +978,8 @@ fn orientation_lighting_panel(ui: &mut Ui, workspace: &mut Workspace) {
     ui.horizontal(|ui| {
         let mut lighting = workspace.lighting_enabled;
         if ui
-            .checkbox(&mut lighting, "Lighting")
-            .on_hover_text("When off, sun/fill are disabled (flat look); time of day is ignored")
+            .checkbox(&mut lighting, crate::i18n::t("project.lighting"))
+            .on_hover_text(crate::i18n::t("project.lighting_hint"))
             .changed()
         {
             workspace.lighting_enabled = lighting;
@@ -959,7 +993,7 @@ fn orientation_lighting_panel(ui: &mut Ui, workspace: &mut Workspace) {
         .add_enabled(
             tod_enabled,
             egui::Slider::new(&mut hour, 0.0..=23.99)
-                .text("Time of day")
+                .text(crate::i18n::t("project.time_of_day"))
                 .suffix(" h"),
         )
         .changed();
@@ -971,9 +1005,9 @@ fn orientation_lighting_panel(ui: &mut Ui, workspace: &mut Workspace) {
         let h = hour.floor() as u32;
         let m = ((hour.fract() * 60.0).round() as u32).min(59);
         let sample = sample_sun(hour, WallSide::north_yaw_radians(workspace.north_face));
-        ui.weak(format!("{h:02}:{m:02} · Sun: {}", sample.period.label()));
+        ui.weak(t_args("project.sun_status", &[("time", &format!("{h:02}:{m:02}")), ("period", &i18n::sun_period_label(sample.period))]));
     } else {
-        ui.weak("Lights off · flat ambient (time of day unused)");
+        ui.weak(crate::i18n::t("project.lights_off"));
     }
 }
 
@@ -1031,7 +1065,7 @@ fn floor_plan_import_panel(
     ai: &mut AiUiState,
     camera_focus: [f32; 3],
 ) {
-    ui.heading("Floor plan");
+    ui.heading(crate::i18n::t("project.floor_plan"));
 
     let busy = ai.busy || ai.floor_job_id.is_some();
     let analyzing = ai.floor_job_id.is_some();
@@ -1043,9 +1077,9 @@ fn floor_plan_import_panel(
         ui.horizontal(|ui| {
             ui.spinner();
             ui.label(if analyzing {
-                "Analyzing plan..."
+                crate::i18n::t("project.analyzing")
             } else {
-                "Uploading..."
+                crate::i18n::t("project.uploading")
             });
         });
         ui.add_space(4.0);
@@ -1064,11 +1098,11 @@ fn floor_plan_import_panel(
                     ui.vertical(|ui| {
                         ui.label(egui::RichText::new(&name).strong());
                         let meta = if analyzing {
-                            "Analyzing...".to_string()
+                            crate::i18n::t("project.analyzing_short").to_string()
                         } else if !ai.last_proposal_summary.is_empty() {
-                            "Preview ready — open Layout".to_string()
+                            crate::i18n::t("project.preview_ready").to_string()
                         } else {
-                            "Ready to analyze".to_string()
+                            crate::i18n::t("project.ready_analyze").to_string()
                         };
                         ui.weak(meta);
                     });
@@ -1078,26 +1112,26 @@ fn floor_plan_import_panel(
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             if ui
-                .add_enabled(!busy, egui::Button::new("Replace..."))
-                .on_hover_text("Upload a different floor-plan image")
+                .add_enabled(!busy, egui::Button::new(crate::i18n::t("project.replace")))
+                .on_hover_text(crate::i18n::t("project.replace_hint"))
                 .clicked()
             {
                 try_upload_floor_plan(workspace, persist, ai, camera_focus);
             }
             if ui
-                .add_enabled(!busy && has_plan, egui::Button::new("Analyze"))
-                .on_hover_text("Analyze and preview rooms on the Layout tab")
+                .add_enabled(!busy && has_plan, egui::Button::new(crate::i18n::t("project.analyze")))
+                .on_hover_text(crate::i18n::t("project.analyze_hint"))
                 .clicked()
             {
                 start_floor_analyze(persist, ai);
             }
         });
     } else {
-        ui.weak("No plan uploaded yet.");
+        ui.weak(crate::i18n::t("project.no_plan"));
         ui.add_space(4.0);
         if ui
-            .add_enabled(!busy, egui::Button::new("Upload PNG/JPG..."))
-            .on_hover_text("Upload a floor-plan image")
+            .add_enabled(!busy, egui::Button::new(crate::i18n::t("project.upload")))
+            .on_hover_text(crate::i18n::t("project.upload_hint"))
             .clicked()
         {
             try_upload_floor_plan(workspace, persist, ai, camera_focus);
@@ -1120,7 +1154,7 @@ fn layout_left_upper(
     workflow: &mut WorkflowState,
     ai: &AiUiState,
 ) {
-    ui.heading("Layout");
+    ui.heading(crate::i18n::t("workflow.layout"));
     if !ai.status_line.is_empty() {
         let err = ai.status_is_error || status_looks_error(&ai.status_line);
         if err {
@@ -1135,8 +1169,8 @@ fn layout_left_upper(
 
     ui.separator();
     ui.horizontal(|ui| {
-        ui.heading("Rooms");
-        if ui.button("＋ Create room").clicked() {
+        ui.heading(crate::i18n::t("layout.rooms"));
+        if ui.button(crate::i18n::t("layout.create_room")).clicked() {
             workspace.create_room();
             workflow.has_layout_draft = true;
         }
@@ -1145,7 +1179,7 @@ fn layout_left_upper(
     if workspace.rooms.is_empty() {
         ui.colored_label(
             egui::Color32::from_rgb(180, 180, 120),
-            "No rooms yet — Create room or Project / Analyze.",
+            crate::i18n::t("layout.no_rooms"),
         );
     } else {
         let selected = workspace.editor.selected_room;
@@ -1175,7 +1209,7 @@ fn layout_left_upper(
 }
 
 fn layout_left_lower(ui: &mut Ui, workspace: &mut Workspace) {
-    ui.heading("Selected room");
+    ui.heading(crate::i18n::t("layout.selected_room"));
     let mut selected_name = workspace
         .editor
         .selected_room
@@ -1183,12 +1217,12 @@ fn layout_left_lower(ui: &mut Ui, workspace: &mut Workspace) {
         .map(|r| r.name.clone());
     if let Some(ref mut name) = selected_name {
         ui.horizontal(|ui| {
-            ui.label("Name");
+            ui.label(crate::i18n::t("project.name"));
             if ui
                 .add(
                     egui::TextEdit::singleline(name)
                         .desired_width(160.0)
-                        .hint_text("Room name"),
+                        .hint_text(crate::i18n::t("layout.room_name")),
                 )
                 .changed()
             {
@@ -1196,48 +1230,48 @@ fn layout_left_lower(ui: &mut Ui, workspace: &mut Workspace) {
             }
         });
     } else {
-        ui.weak("Select a room above to edit its name.");
+        ui.weak(crate::i18n::t("layout.select_room_name"));
     }
 }
 
 fn layout_right_upper(ui: &mut Ui, workspace: &mut Workspace) {
-    ui.heading("Inspector");
+    ui.heading(crate::i18n::t("layout.inspector"));
     if workspace.editor.selected_room.is_some() {
         room_inspector(ui, workspace);
     } else {
-        ui.weak("Select a room to edit dimensions and openings.");
+        ui.weak(crate::i18n::t("layout.select_room_edit"));
     }
 }
 
 fn show_hide_common(ui: &mut Ui, workspace: &mut Workspace, workflow: &mut WorkflowState) {
     if ui
-        .checkbox(&mut workflow.blueprint, "Blueprint")
-        .on_hover_text("Classic architectural blueprint: Prussian blue, linework, dimensions")
+        .checkbox(&mut workflow.blueprint, crate::i18n::t("layout.blueprint"))
+        .on_hover_text(crate::i18n::t("layout.blueprint_hint"))
         .changed()
     {
         workspace.mark_visual_style_dirty();
     }
-    ui.checkbox(&mut workflow.show_room_dimensions, "Room dimensions")
-        .on_hover_text("Show width, depth, and height rulers for each room");
-    ui.checkbox(&mut workflow.show_room_labels, "Room names on floor")
-        .on_hover_text("Room names centered on each floor with a soft outline");
-    ui.checkbox(&mut workspace.editor.wall_cutaway, "Wall cutaway (3D)")
-        .on_hover_text("Hides the camera-facing exterior wall so interiors stay readable");
+    ui.checkbox(&mut workflow.show_room_dimensions, crate::i18n::t("layout.room_dimensions"))
+        .on_hover_text(crate::i18n::t("layout.room_dimensions_hint"));
+    ui.checkbox(&mut workflow.show_room_labels, crate::i18n::t("layout.room_names_floor"))
+        .on_hover_text(crate::i18n::t("layout.room_names_floor_hint"));
+    ui.checkbox(&mut workspace.editor.wall_cutaway, crate::i18n::t("layout.wall_cutaway"))
+        .on_hover_text(crate::i18n::t("layout.wall_cutaway_hint"));
 }
 
 fn layout_right_lower(ui: &mut Ui, workspace: &mut Workspace, workflow: &mut WorkflowState) {
-    ui.heading("Show / Hide");
+    ui.heading(crate::i18n::t("project.show_hide"));
     show_hide_common(ui, workspace, workflow);
 }
 
 fn decorate_left_upper(ui: &mut Ui, workspace: &mut Workspace) {
-    ui.heading("Decorate");
-    ui.weak("Select a room surface, then edit finish below.");
+    ui.heading(crate::i18n::t("workflow.decorate"));
+    ui.weak(crate::i18n::t("decorate.hint"));
 
     ui.separator();
-    ui.heading("Rooms");
+    ui.heading(crate::i18n::t("layout.rooms"));
     if workspace.rooms.is_empty() {
-        ui.weak("No rooms — go back to Layout.");
+        ui.weak(crate::i18n::t("decorate.no_rooms"));
         return;
     }
 
@@ -1263,19 +1297,19 @@ fn decorate_left_upper(ui: &mut Ui, workspace: &mut Workspace) {
     }
 
     let Some(room_id) = workspace.editor.selected_room else {
-        ui.weak("Select a room.");
+        ui.weak(crate::i18n::t("decorate.select_room"));
         return;
     };
 
     ui.separator();
-    ui.heading("Surfaces");
+    ui.heading(crate::i18n::t("decorate.surfaces"));
     let selected_surface = workspace.editor.selected_surface;
     let north_face = workspace.north_face;
     let mut pick_surface: Option<SurfaceKind> = None;
     let mut focus_surface: Option<SurfaceKind> = None;
     for kind in SurfaceKind::ALL {
         let is_sel = selected_surface == Some(kind);
-        let response = ui.selectable_label(is_sel, kind.label_oriented(north_face));
+        let response = ui.selectable_label(is_sel, i18n::surface_kind_label(kind, north_face));
         if response.double_clicked() {
             focus_surface = Some(kind);
         } else if response.clicked() {
@@ -1295,8 +1329,8 @@ fn decorate_left_upper(ui: &mut Ui, workspace: &mut Workspace) {
     ) {
         ui.add_space(4.0);
         if ui
-            .button("Apply to all walls")
-            .on_hover_text("Copy this wall's color and texture to every wall in the selected room")
+            .button(crate::i18n::t("decorate.apply_all_walls"))
+            .on_hover_text(crate::i18n::t("decorate.apply_all_walls_hint"))
             .clicked()
         {
             workspace.apply_selected_wall_finish_to_all_walls();
@@ -1305,9 +1339,9 @@ fn decorate_left_upper(ui: &mut Ui, workspace: &mut Workspace) {
 }
 
 fn decorate_left_lower(ui: &mut Ui, workspace: &mut Workspace) {
-    ui.heading("Surface finish");
+    ui.heading(crate::i18n::t("decorate.surface_finish"));
     if workspace.editor.selected_surface.is_none() {
-        ui.weak("Click a surface in the viewport or choose one from the list.");
+        ui.weak(crate::i18n::t("decorate.pick_surface"));
         return;
     }
     if let (Some(room_id), Some(kind)) = (
@@ -1318,7 +1352,7 @@ fn decorate_left_lower(ui: &mut Ui, workspace: &mut Workspace) {
             ui.label(format!(
                 "{} · {}",
                 room.name,
-                kind.label_oriented(workspace.north_face)
+                i18n::surface_kind_label(kind, workspace.north_face)
             ));
         }
     }
@@ -1327,7 +1361,7 @@ fn decorate_left_lower(ui: &mut Ui, workspace: &mut Workspace) {
 }
 
 fn decorate_right_upper(ui: &mut Ui, workspace: &Workspace) {
-    ui.heading("Surface");
+    ui.heading(crate::i18n::t("decorate.surface"));
     if let (Some(room_id), Some(kind)) = (
         workspace.editor.selected_room,
         workspace.editor.selected_surface,
@@ -1336,20 +1370,20 @@ fn decorate_right_upper(ui: &mut Ui, workspace: &Workspace) {
             ui.label(format!(
                 "{} · {}",
                 room.name,
-                kind.label_oriented(workspace.north_face)
+                i18n::surface_kind_label(kind, workspace.north_face)
             ));
-            ui.weak("Edit color and texture in the lower-left panel.");
+            ui.weak(crate::i18n::t("decorate.edit_below"));
             return;
         }
     }
-    ui.weak("Select a surface to see its context.");
+    ui.weak(crate::i18n::t("decorate.select_surface_ctx"));
 }
 
 fn decorate_right_lower(ui: &mut Ui, workspace: &mut Workspace, workflow: &mut WorkflowState) {
-    ui.heading("Show / Hide");
+    ui.heading(crate::i18n::t("project.show_hide"));
     show_hide_common(ui, workspace, workflow);
-    ui.checkbox(&mut workflow.show_ceilings, "Show ceilings")
-        .on_hover_text("Toggle ceiling meshes — enable when painting ceilings");
+    ui.checkbox(&mut workflow.show_ceilings, crate::i18n::t("decorate.show_ceilings"))
+        .on_hover_text(crate::i18n::t("decorate.show_ceilings_hint"));
 }
 
 fn surface_finish_editor(ui: &mut Ui, workspace: &mut Workspace) {
@@ -1389,7 +1423,7 @@ fn surface_finish_editor(ui: &mut Ui, workspace: &mut Workspace) {
         (finish.color[1] * 255.0) as u8,
         (finish.color[2] * 255.0) as u8,
     );
-    ui.label("Color");
+    ui.label(crate::i18n::t("decorate.color"));
     if ui.color_edit_button_srgba(&mut color).changed() {
         let mut next = finish.clone();
         next.color = [
@@ -1401,7 +1435,7 @@ fn surface_finish_editor(ui: &mut Ui, workspace: &mut Workspace) {
     }
 
     ui.add_space(4.0);
-    ui.label("Texture preset");
+    ui.label(crate::i18n::t("decorate.texture_preset"));
     ui.horizontal_wrapped(|ui| {
         for (id, label) in TEXTURE_PRESETS {
             let selected = finish.texture_preset.as_deref() == Some(*id);
@@ -1412,7 +1446,7 @@ fn surface_finish_editor(ui: &mut Ui, workspace: &mut Workspace) {
             }
         }
         if ui
-            .selectable_label(finish.texture_preset.is_none(), "None")
+            .selectable_label(finish.texture_preset.is_none(), crate::i18n::t("decorate.none"))
             .clicked()
         {
             let mut next = finish.clone();
@@ -1422,11 +1456,11 @@ fn surface_finish_editor(ui: &mut Ui, workspace: &mut Workspace) {
     });
 
     ui.add_space(4.0);
-    ui.label("Custom texture");
+    ui.label(crate::i18n::t("decorate.custom_texture"));
     ui.horizontal(|ui| {
         if ui
-            .button("Upload...")
-            .on_hover_text("PNG or JPG texture for this surface")
+            .button(crate::i18n::t("decorate.upload"))
+            .on_hover_text(crate::i18n::t("decorate.upload_hint"))
             .clicked()
         {
             if let Some((mime, data)) = pick_texture_bytes() {
@@ -1436,14 +1470,14 @@ fn surface_finish_editor(ui: &mut Ui, workspace: &mut Workspace) {
                 workspace.set_surface_finish(room_id, kind, next);
             }
         }
-        if finish.texture_asset_id.is_some() && ui.small_button("Clear texture").clicked() {
+        if finish.texture_asset_id.is_some() && ui.small_button(crate::i18n::t("decorate.clear_texture")).clicked() {
             let mut next = finish.clone();
             next.texture_asset_id = None;
             workspace.set_surface_finish(room_id, kind, next);
         }
     });
     if let Some(id) = &finish.texture_asset_id {
-        ui.weak(format!("Texture: {id}"));
+        ui.weak(t_fmt("decorate.texture_id", "id", &id));
     }
 }
 
@@ -1549,13 +1583,13 @@ fn begin_browser_texture_pick() {
 }
 
 fn journey_left_upper(ui: &mut Ui, journey: &mut JourneyState, workspace: &Workspace) {
-    ui.heading("Journey");
+    ui.heading(crate::i18n::t("workflow.journey"));
     ui.weak(
-        "Walk the project as a person. Walls and furniture block movement; doors are passable.",
+        crate::i18n::t("journey.intro"),
     );
     ui.separator();
 
-    ui.label("Person height");
+    ui.label(crate::i18n::t("journey.person_height"));
     let mut height_cm = journey.height_cm();
     if ui
         .add(egui::Slider::new(&mut height_cm, 120.0..=200.0).suffix(" cm"))
@@ -1563,19 +1597,19 @@ fn journey_left_upper(ui: &mut Ui, journey: &mut JourneyState, workspace: &Works
     {
         journey.set_height_cm(height_cm);
     }
-    ui.weak("Camera eye height matches person height (default 160 cm).");
+    ui.weak(crate::i18n::t("journey.eye_hint"));
 
     ui.separator();
-    ui.label("Controls");
-    ui.weak("WASD — walk");
-    ui.weak("Shift — sprint");
-    ui.weak("Click viewport — look");
-    ui.weak("Esc — release look");
+    ui.label(crate::i18n::t("journey.controls"));
+    ui.weak(crate::i18n::t("journey.wasd"));
+    ui.weak(crate::i18n::t("journey.shift"));
+    ui.weak(crate::i18n::t("journey.click_look"));
+    ui.weak(crate::i18n::t("journey.esc_look"));
 
     ui.separator();
     if ui
-        .button("Respawn")
-        .on_hover_text("Return to the center of the selected (or first) room")
+        .button(crate::i18n::t("journey.respawn"))
+        .on_hover_text(crate::i18n::t("journey.respawn_hint"))
         .clicked()
     {
         journey.pending_respawn = true;
@@ -1584,25 +1618,28 @@ fn journey_left_upper(ui: &mut Ui, journey: &mut JourneyState, workspace: &Works
         .selected_room()
         .or_else(|| workspace.rooms.first())
     {
-        ui.weak(format!("Spawn room: {}", room.name));
+        ui.weak(t_fmt("journey.spawn_room", "name", &room.name));
     } else {
-        ui.weak("No rooms to spawn in.");
+        ui.weak(crate::i18n::t("journey.no_rooms"));
     }
 }
 
 fn journey_left_lower(ui: &mut Ui) {
-    ui.heading("Selection");
-    ui.weak("No item editor in Journey — use Layout / Furnish to edit.");
+    ui.heading(crate::i18n::t("project.selection"));
+    ui.weak(crate::i18n::t("journey.no_editor"));
 }
 
 fn journey_right_upper(ui: &mut Ui, journey: &JourneyState, workspace: &Workspace) {
-    ui.heading("Journey");
-    ui.weak("Click the viewport to look around. Escape releases the mouse.");
+    ui.heading(crate::i18n::t("workflow.journey"));
+    ui.weak(crate::i18n::t("journey.look_hint"));
     ui.separator();
-    ui.label(format!("Eye height: {:.0} cm", journey.height_cm()));
-    ui.label(format!(
-        "Position: ({:.2}, {:.2})",
-        journey.position.x, journey.position.z
+    ui.label(t_fmt("journey.eye_height", "cm", format!("{:.0}", journey.height_cm())));
+    ui.label(t_args(
+        "journey.position",
+        &[
+            ("x", &format!("{:.2}", journey.position.x)),
+            ("z", &format!("{:.2}", journey.position.z)),
+        ],
     ));
     if let Some(room) = workspace.rooms.iter().find(|r| {
         let hw = r.width * 0.5;
@@ -1612,23 +1649,23 @@ fn journey_right_upper(ui: &mut Ui, journey: &JourneyState, workspace: &Workspac
             && journey.position.z >= r.origin_z - hd
             && journey.position.z <= r.origin_z + hd
     }) {
-        ui.label(format!("Room: {}", room.name));
+        ui.label(t_fmt("journey.room", "name", &room.name));
     } else {
-        ui.weak("Room: —");
+        ui.weak(crate::i18n::t("journey.room_none"));
     }
     if journey.looking {
         ui.colored_label(
             egui::Color32::from_rgb(100, 180, 120),
-            "Looking (Esc to release)",
+            crate::i18n::t("journey.looking"),
         );
     } else {
-        ui.weak("Click viewport to look");
+        ui.weak(crate::i18n::t("journey.click_to_look"));
     }
 }
 
 fn journey_right_lower(ui: &mut Ui) {
-    ui.heading("Show / Hide");
-    ui.weak("No visibility toggles on this tab yet.");
+    ui.heading(crate::i18n::t("project.show_hide"));
+    ui.weak(crate::i18n::t("journey.no_toggles"));
 }
 
 fn furnish_left_upper(
@@ -1637,19 +1674,19 @@ fn furnish_left_upper(
     workflow: &mut WorkflowState,
     ai: &mut AiUiState,
 ) {
-    ui.heading("Furnish");
+    ui.heading(crate::i18n::t("workflow.furnish"));
 
     ui.horizontal(|ui| {
         if ui
-            .button("Furniture library...")
-            .on_hover_text("Browse, search, and filter catalog items to place")
+            .button(crate::i18n::t("furnish.library_btn"))
+            .on_hover_text(crate::i18n::t("furnish.library_hint"))
             .clicked()
         {
             workflow.library_dialog_open = true;
         }
         if ui
-            .button("AI / import...")
-            .on_hover_text("Open photo analyze, URL import, and manual furniture tools")
+            .button(crate::i18n::t("furnish.ai_btn"))
+            .on_hover_text(crate::i18n::t("furnish.ai_hint"))
             .clicked()
         {
             ai.ai_dialog_open = true;
@@ -1657,7 +1694,7 @@ fn furnish_left_upper(
     });
 
     ui.separator();
-    ui.heading("In this room");
+    ui.heading(crate::i18n::t("furnish.in_room"));
     let mut groups: Vec<(usize, String, Vec<(domain::EntityId, String)>)> = Vec::new();
     for f in &workspace.furniture {
         let name = workspace
@@ -1675,7 +1712,7 @@ fn furnish_left_upper(
     groups.sort_by_key(|(order, _, _)| *order);
 
     if groups.is_empty() {
-        ui.weak("No furniture placed.");
+        ui.weak(crate::i18n::t("furnish.none_placed"));
     } else {
         let selected_f = workspace.editor.selected_furniture;
         let mut pick_f: Option<domain::EntityId> = None;
@@ -1746,7 +1783,7 @@ fn furniture_room_group(
     {
         return (idx, room.name.clone());
     }
-    (usize::MAX, "Outside".into())
+    (usize::MAX, crate::i18n::t("furnish.outside").into())
 }
 
 fn furnish_library_dialog(
@@ -1759,40 +1796,40 @@ fn furnish_library_dialog(
     if workspace.rooms.is_empty() {
         ui.colored_label(
             egui::Color32::from_rgb(220, 150, 40),
-            "Create a room in Layout first.",
+            crate::i18n::t("furnish.create_room_first"),
         );
         ui.separator();
     } else {
-        ui.weak("Click an item to place it, then drag it into any room.");
+        ui.weak(crate::i18n::t("furnish.place_hint"));
     }
 
     let filter_label = workflow
         .library_filter_category
-        .map(FurnitureCategory::label)
-        .unwrap_or("All");
+        .map(i18n::furniture_category_label)
+        .unwrap_or_else(|| t("furnish.all"));
     ui.horizontal(|ui| {
-        ui.label("Search");
+        ui.label(crate::i18n::t("furnish.search"));
         ui.add(
             egui::TextEdit::singleline(&mut workflow.library_search)
                 .desired_width(120.0)
-                .hint_text("Name, brand, id..."),
+                .hint_text(crate::i18n::t("furnish.search_hint")),
         );
         if !workflow.library_search.is_empty()
-            && ui.small_button("✕").on_hover_text("Clear search").clicked()
+            && ui.small_button("✕").on_hover_text(crate::i18n::t("furnish.clear_search")).clicked()
         {
             workflow.library_search.clear();
         }
-        ui.label("Category");
+        ui.label(crate::i18n::t("furnish.category"));
         egui::ComboBox::from_id_salt("library_filter_category")
             .selected_text(filter_label)
             .width(100.0)
             .show_ui(ui, |ui| {
-                ui.selectable_value(&mut workflow.library_filter_category, None, "All");
+                ui.selectable_value(&mut workflow.library_filter_category, None, crate::i18n::t("furnish.all"));
                 for cat in FurnitureCategory::ALL {
                     ui.selectable_value(
                         &mut workflow.library_filter_category,
                         Some(cat),
-                        cat.label(),
+                        i18n::furniture_category_label(cat),
                     );
                 }
             });
@@ -1820,7 +1857,7 @@ fn furnish_library_dialog(
                 || id.contains(&query)
                 || brand.contains(&query)
                 || desc.contains(&query)
-                || def.category.label().to_ascii_lowercase().contains(&query)
+                || i18n::furniture_category_label(def.category).to_ascii_lowercase().contains(&query)
         })
         .map(|def| def.id.clone())
         .collect();
@@ -1836,10 +1873,7 @@ fn furnish_library_dialog(
     }
 
     ui.separator();
-    ui.weak(format!(
-        "{} item(s) — custom entries can be removed",
-        match_ids.len()
-    ));
+    ui.weak(t_fmt("furnish.items_count", "n", match_ids.len()));
 
     let can_place = !workspace.rooms.is_empty();
     let mut place: Option<String> = None;
@@ -1849,7 +1883,7 @@ fn furnish_library_dialog(
         .auto_shrink([false, false])
         .show(ui, |ui| {
             if match_ids.is_empty() {
-                ui.weak("No furniture matches the current search/filter.");
+                ui.weak(crate::i18n::t("furnish.no_match"));
             } else {
                 for id in &match_ids {
                     let Some(def) = workspace.catalog.iter().find(|d| d.id == *id) else {
@@ -1859,16 +1893,16 @@ fn furnish_library_dialog(
                     let is_glb =
                         matches!(def.geometry, furniture::GeometrySpec::ImportedModel { .. });
                     let suffix = if is_glb {
-                        " · 3D GLB"
+                        t("furnish.suffix_glb")
                     } else if user_added {
-                        " · custom"
+                        t("furnish.suffix_custom")
                     } else {
-                        ""
+                        String::new()
                     };
                     let label = format!(
                         "{}  · {}\n{:.2}×{:.2}×{:.2} m{}",
                         def.name,
-                        def.category.label(),
+                        i18n::furniture_category_label(def.category),
                         def.dimensions.x,
                         def.dimensions.y,
                         def.dimensions.z,
@@ -1922,9 +1956,9 @@ fn furnish_library_dialog(
                         }
                         if user_added
                             && ui
-                                .small_button("Remove")
+                                .small_button(crate::i18n::t("furnish.remove"))
                                 .on_hover_text(
-                                    "Remove from library and delete placed instances of this item",
+                                    crate::i18n::t("furnish.remove_hint"),
                                 )
                                 .clicked()
                         {
@@ -1947,14 +1981,14 @@ fn furnish_library_dialog(
 }
 
 fn furnish_left_lower(ui: &mut Ui, workspace: &mut Workspace) {
-    ui.heading("Inspector");
+    ui.heading(crate::i18n::t("layout.inspector"));
     if workspace.editor.selected_furniture.is_some() {
         furniture_inspector(ui, workspace);
     } else {
-        ui.weak("Select furniture in the viewport or list.");
-        ui.weak("LMB pick · Shift+LMB multi");
-        ui.weak("Arrows move · Q/E rotate 90°");
-        ui.weak("Ctrl+scroll rotate · Ctrl+D duplicate");
+        ui.weak(crate::i18n::t("furnish.select_furniture"));
+        ui.weak(crate::i18n::t("furnish.hint_lmb"));
+        ui.weak(crate::i18n::t("furnish.hint_arrows"));
+        ui.weak(crate::i18n::t("furnish.hint_ctrl"));
     }
 }
 
@@ -1963,22 +1997,22 @@ fn furnish_right_upper(ui: &mut Ui, workspace: &mut Workspace) {
 }
 
 fn furnish_right_lower(ui: &mut Ui, workspace: &mut Workspace, workflow: &mut WorkflowState) {
-    ui.heading("Show / Hide");
+    ui.heading(crate::i18n::t("project.show_hide"));
     show_hide_common(ui, workspace, workflow);
-    ui.checkbox(&mut workspace.editor.snap.show_guides, "Measurement guides")
-        .on_hover_text("Show distance guides while placing or moving furniture");
+    ui.checkbox(&mut workspace.editor.snap.show_guides, crate::i18n::t("furnish.measurement_guides"))
+        .on_hover_text(crate::i18n::t("furnish.measurement_guides_hint"));
     ui.indent("furnish_guide_suboptions", |ui| {
         ui.add_enabled_ui(workspace.editor.snap.show_guides, |ui| {
             ui.checkbox(
                 &mut workspace.editor.snap.show_room_boundary_guides,
-                "Room boundary guides (dashed)",
+                crate::i18n::t("furnish.room_boundary_guides"),
             )
-            .on_hover_text("Show dashed distance guides to open-plan mathematical room boundaries");
+            .on_hover_text(crate::i18n::t("furnish.room_boundary_guides_hint"));
             ui.checkbox(
                 &mut workspace.editor.snap.show_alignment_guides,
-                "Furniture alignment lines",
+                crate::i18n::t("furnish.alignment_lines"),
             )
-            .on_hover_text("Show collinear alignment lines when furniture edges line up");
+            .on_hover_text(crate::i18n::t("furnish.alignment_lines_hint"));
         });
     });
 }
@@ -2055,16 +2089,16 @@ fn furnish_ai_panel(
     ui.horizontal(|ui| {
         let step = ai.ai_import_step;
         if ui
-            .add_enabled(step > 0, egui::Button::new("< Back"))
+            .add_enabled(step > 0, egui::Button::new(crate::i18n::t("ai.back")))
             .clicked()
         {
             ai.ai_import_step = step.saturating_sub(1);
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let next_label = match step {
-                0 => "Next: Local 3D",
-                1 => "Next: Preview",
-                _ => "Next",
+                0 => crate::i18n::t("ai.next_local3d"),
+                1 => crate::i18n::t("ai.next_preview"),
+                _ => crate::i18n::t("ai.next"),
             };
             let can_next = step < 2;
             if ui
@@ -2081,11 +2115,11 @@ fn furnish_ai_panel(
 }
 
 fn draw_ai_import_step_bar(ui: &mut Ui, ai: &mut AiUiState) {
-    let labels = ["1 · Source & GPT", "2 · Local 3D", "3 · Preview"];
+    let labels = [crate::i18n::t("ai.step1"), crate::i18n::t("ai.step2"), crate::i18n::t("ai.step3")];
     ui.horizontal(|ui| {
         for (idx, label) in labels.iter().enumerate() {
             let selected = ai.ai_import_step as usize == idx;
-            if ui.selectable_label(selected, *label).clicked() {
+            if ui.selectable_label(selected, label.as_str()).clicked() {
                 if idx == 1 && ai.ai_import_step == 0 {
                     ai.needs_image3d_handoff = true;
                 }
@@ -2099,12 +2133,12 @@ fn draw_ai_import_step_bar(ui: &mut Ui, ai: &mut AiUiState) {
     ui.separator();
     match ai.ai_import_step {
         0 => ui.weak(
-            "Prepare metadata with GPT photo analysis, product URL, or manual fields before generating a local mesh.",
+            crate::i18n::t("ai.step1_hint"),
         ),
         1 => ui.weak(
-            "Generate a textured GLB on the local GPU using the prepared name, dimensions, and image.",
+            crate::i18n::t("ai.step2_hint"),
         ),
-        _ => ui.weak("Review the generated mesh in the preview dialog, then approve or discard."),
+        _ => ui.weak(crate::i18n::t("ai.step3_hint")),
     };
 }
 
@@ -2119,28 +2153,28 @@ fn draw_ai_source_gpt_step(
     ui.add_space(4.0);
 
     egui::Frame::group(ui.style()).show(ui, |ui| {
-        ui.strong("GPT photo analysis");
-        ui.small("Upload a furniture photo — OpenAI vision fills name, category, and dimensions.");
+        ui.strong(crate::i18n::t("ai.gpt_photo"));
+        ui.small(crate::i18n::t("ai.gpt_photo_hint"));
         ui.add_space(4.0);
         ui.horizontal(|ui| {
             if ui
-                .add_enabled(!busy, egui::Button::new("Analyze photo..."))
-                .on_hover_text("Upload a furniture photo for GPT vision analysis")
+                .add_enabled(!busy, egui::Button::new(crate::i18n::t("ai.analyze_photo")))
+                .on_hover_text(crate::i18n::t("ai.analyze_photo_hint"))
                 .clicked()
             {
                 begin_furniture_photo_analyze(persist, ai);
             }
             if ui
-                .button("Place procedural result")
-                .on_hover_text("Adds pending procedural definition to catalog and room")
+                .button(crate::i18n::t("ai.place_procedural"))
+                .on_hover_text(crate::i18n::t("ai.place_procedural_hint"))
                 .clicked()
             {
                 if let Some(def) = ai.pending_definition.take() {
                     let _ = workspace.place_catalog_definition(def);
-                    ai.set_ok("Placed AI/manual furniture");
+                    ai.set_ok(crate::i18n::t("ai.placed"));
                 } else {
                     ai.set_err(
-                        "No pending furniture definition — import, analyze, or create manual first",
+                        crate::i18n::t("ai.no_pending"),
                     );
                 }
             }
@@ -2149,23 +2183,23 @@ fn draw_ai_source_gpt_step(
             ui.weak(&ai.last_furniture_name);
         }
         if let Some(name) = &ai.gpt_reference_photo_name {
-            ui.weak(format!("Reference photo kept for Local 3D: {name}"));
+            ui.weak(t_fmt("ai.ref_photo_kept", "name", &name));
         }
     });
 
     ui.add_space(8.0);
     egui::Frame::group(ui.style()).show(ui, |ui| {
-        ui.strong("Product URL import");
-        ui.small("Fetches product images, brand, and dimensions for Local 3D.");
+        ui.strong(crate::i18n::t("ai.product_url"));
+        ui.small(crate::i18n::t("ai.product_url_hint"));
         ui.add_space(4.0);
         ui.add_enabled(
             !busy,
             egui::TextEdit::singleline(&mut ai.product_url).hint_text("https://..."),
         );
         if ui
-            .add_enabled(!busy, egui::Button::new("Import from URL"))
+            .add_enabled(!busy, egui::Button::new(crate::i18n::t("ai.import_url")))
             .on_hover_text(
-                "POST /api/furniture/from-url (extracts metadata, dimensions and product images)",
+                crate::i18n::t("ai.import_url_hint"),
             )
             .clicked()
         {
@@ -2178,34 +2212,34 @@ fn draw_ai_source_gpt_step(
 
     ui.add_space(8.0);
     egui::Frame::group(ui.style()).show(ui, |ui| {
-        ui.strong("Manual review");
-        ui.small("Edit fields after GPT / URL, or create a procedural definition by hand.");
+        ui.strong(crate::i18n::t("ai.manual_review"));
+        ui.small(crate::i18n::t("ai.manual_hint"));
         ui.add_space(4.0);
         ui.horizontal(|ui| {
-            ui.label("Name");
+            ui.label(crate::i18n::t("project.name"));
             ui.add(egui::TextEdit::singleline(&mut ai.manual_name).desired_width(220.0));
         });
         ui.horizontal(|ui| {
-            ui.label("Brand");
+            ui.label(crate::i18n::t("ai.brand"));
             ui.add(egui::TextEdit::singleline(&mut ai.manual_brand).desired_width(220.0));
         });
-        ui.label("Description");
+        ui.label(crate::i18n::t("ai.description"));
         ui.add(
             egui::TextEdit::multiline(&mut ai.manual_description)
                 .desired_rows(2)
                 .desired_width(f32::INFINITY),
         );
         egui::ComboBox::from_id_salt("ai_manual_category")
-            .selected_text(format!("Category: {}", ai.manual_category.label()))
+            .selected_text(t_fmt("ai.category_fmt", "cat", i18n::furniture_category_label(ai.manual_category)))
             .show_ui(ui, |ui| {
                 for cat in FurnitureCategory::ALL {
-                    ui.selectable_value(&mut ai.manual_category, cat, cat.label());
+                    ui.selectable_value(&mut ai.manual_category, cat, i18n::furniture_category_label(cat));
                 }
             });
-        ui.add(egui::Slider::new(&mut ai.manual_w, 0.2..=4.0).text("Width (m)"));
-        ui.add(egui::Slider::new(&mut ai.manual_h, 0.2..=3.0).text("Height (m)"));
-        ui.add(egui::Slider::new(&mut ai.manual_d, 0.2..=4.0).text("Depth (m)"));
-        if ui.button("Create manual definition").clicked() {
+        ui.add(egui::Slider::new(&mut ai.manual_w, 0.2..=4.0).text(crate::i18n::t("ai.width_m")));
+        ui.add(egui::Slider::new(&mut ai.manual_h, 0.2..=3.0).text(crate::i18n::t("ai.height_m")));
+        ui.add(egui::Slider::new(&mut ai.manual_d, 0.2..=4.0).text(crate::i18n::t("ai.depth_m")));
+        if ui.button(crate::i18n::t("ai.create_manual")).clicked() {
             submit_manual_furniture(persist, ai);
         }
     });
@@ -2218,18 +2252,18 @@ fn draw_local_image3d_section(
     image3d: &mut Image3dUiState,
 ) {
     ui.horizontal(|ui| {
-        ui.heading("Local 3D Generation");
-        if ui.small_button("Refresh").clicked() {
+        ui.heading(crate::i18n::t("ai.local3d"));
+        if ui.small_button(crate::i18n::t("ai.refresh")).clicked() {
             refresh_image3d_status(persist, image3d);
         }
     });
 
     egui::Frame::group(ui.style()).show(ui, |ui| {
-        ui.strong("Prepared from Source & GPT");
+        ui.strong(crate::i18n::t("ai.prepared"));
         ui.small(format!(
             "{} · {} · {:.2} × {:.2} × {:.2} m",
             image3d.item_name,
-            image3d.category.label(),
+            i18n::furniture_category_label(image3d.category),
             image3d.target_w,
             image3d.target_h,
             image3d.target_d
@@ -2245,28 +2279,29 @@ fn draw_local_image3d_section(
                 .as_ref()
                 .is_some_and(|n| n == name);
             if from_gpt {
-                ui.weak(format!("Image: {name} (from GPT analyze)"));
+                ui.weak(t_fmt("ai.image_gpt", "name", &name));
             } else {
-                ui.weak(format!("Image: {name}"));
+                ui.weak(t_fmt("ai.image_name", "name", &name));
             }
         } else if ai.gpt_reference_photo_name.is_some() {
-            ui.weak("Image: GPT analyze photo available — will use on handoff");
+            ui.weak(crate::i18n::t("ai.image_gpt_available"));
         } else {
-            ui.weak("Image: none yet — choose a photo or import a URL on step 1");
+            ui.weak(crate::i18n::t("ai.image_none"));
         }
         if !ai.manual_brand.is_empty() || !ai.product_url.is_empty() {
-            ui.weak(format!(
-                "Brand: {} · URL: {}",
-                if ai.manual_brand.is_empty() {
-                    "—"
-                } else {
-                    ai.manual_brand.as_str()
-                },
-                if ai.product_url.is_empty() {
-                    "—"
-                } else {
-                    ai.product_url.as_str()
-                }
+            let brand = if ai.manual_brand.is_empty() {
+                t("ai.emdash")
+            } else {
+                ai.manual_brand.clone()
+            };
+            let url = if ai.product_url.is_empty() {
+                t("ai.emdash")
+            } else {
+                ai.product_url.clone()
+            };
+            ui.weak(t_args(
+                "ai.brand_url",
+                &[("brand", &brand), ("url", &url)],
             ));
         }
     });
@@ -2288,9 +2323,9 @@ fn draw_local_image3d_section(
                     gpu.vram_total_mb,
                     gpu.backend.to_uppercase(),
                     if sub.ready {
-                        "Ready (Offline)"
+                        crate::i18n::t("ai.ready_offline")
                     } else {
-                        "Setup Needed"
+                        crate::i18n::t("ai.setup_needed")
                     }
                 ),
             );
@@ -2301,39 +2336,39 @@ fn draw_local_image3d_section(
             ui.weak(instr);
         }
     } else {
-        ui.weak("Checking local GPU & model readiness...");
+        ui.weak(crate::i18n::t("ai.checking"));
     }
 
     let setup_open = image3d.subsystem.as_ref().is_some_and(|s| !s.ready);
-    egui::CollapsingHeader::new("Model weights & offline setup")
+    egui::CollapsingHeader::new(crate::i18n::t("ai.model_setup"))
         .default_open(setup_open)
         .show(ui, |ui| {
             if let Some(sub) = &image3d.subsystem {
                 for m in &sub.models {
                     let badge = if m.installed {
-                        "[OK] Installed"
+                        crate::i18n::t("ai.installed")
                     } else {
-                        "[ ] Not installed"
+                        crate::i18n::t("ai.not_installed")
                     };
                     ui.small(format!("{} — {}", m.display_name, badge));
                 }
             }
             egui::ComboBox::from_id_salt("image3d_install_model")
-                .selected_text(image3d.install_model_choice.label())
+                .selected_text(i18n::image3d_model_label(image3d.install_model_choice))
                 .show_ui(ui, |ui| {
                     ui.selectable_value(
                         &mut image3d.install_model_choice,
                         UiModelKind::Sf3d,
-                        UiModelKind::Sf3d.label(),
+                        i18n::image3d_model_label(UiModelKind::Sf3d),
                     );
                     ui.selectable_value(
                         &mut image3d.install_model_choice,
                         UiModelKind::Triposr,
-                        UiModelKind::Triposr.label(),
+                        i18n::image3d_model_label(UiModelKind::Triposr),
                     );
                 });
             if ui
-                .add_enabled(!image3d.is_busy(), egui::Button::new("Install / Verify Model"))
+                .add_enabled(!image3d.is_busy(), egui::Button::new(crate::i18n::t("ai.install_verify")))
                 .clicked()
             {
                 trigger_model_install(persist, image3d);
@@ -2348,7 +2383,7 @@ fn draw_local_image3d_section(
                 .show_percentage()
                 .text(format!("{}: {}", image3d.job_stage, image3d.status_message)),
         );
-        if ui.button("Cancel generation").clicked() {
+        if ui.button(crate::i18n::t("ai.cancel_gen")).clicked() {
             cancel_local_3d_job(persist, image3d);
         }
     } else if image3d.status_is_error {
@@ -2362,12 +2397,12 @@ fn draw_local_image3d_section(
 
     ui.add_space(4.0);
     egui::Frame::group(ui.style()).show(ui, |ui| {
-        ui.strong("Input image");
+        ui.strong(crate::i18n::t("ai.input_image"));
         ui.horizontal(|ui| {
             if ui
-                .add_enabled(!busy, egui::Button::new("Choose photo..."))
+                .add_enabled(!busy, egui::Button::new(crate::i18n::t("ai.choose_photo")))
                 .on_hover_text(
-                    "Select a local PNG, JPG, or WebP photo of a single piece of furniture",
+                    crate::i18n::t("ai.choose_photo_hint"),
                 )
                 .clicked()
             {
@@ -2394,7 +2429,7 @@ fn draw_local_image3d_section(
                     .selected_product_image_idx
                     .min(image3d.product_image_candidates.len() - 1);
                 egui::ComboBox::from_id_salt("image3d_prod_img")
-                    .selected_text(format!("Product image #{}", cur_idx + 1))
+                    .selected_text(t_fmt("ai.product_image_n", "n", cur_idx + 1))
                     .show_ui(ui, |ui| {
                         for (idx, u) in image3d.product_image_candidates.iter().enumerate() {
                             let short = if u.len() > 44 { &u[..44] } else { u.as_str() };
@@ -2411,9 +2446,9 @@ fn draw_local_image3d_section(
 
     ui.add_space(4.0);
     egui::Frame::group(ui.style()).show(ui, |ui| {
-        ui.strong("Generation");
+        ui.strong(crate::i18n::t("ai.generation"));
         ui.horizontal(|ui| {
-            ui.label("Name");
+            ui.label(crate::i18n::t("project.name"));
             ui.add_enabled(
                 !busy,
                 egui::TextEdit::singleline(&mut image3d.item_name).desired_width(200.0),
@@ -2421,130 +2456,130 @@ fn draw_local_image3d_section(
         });
 
         egui::ComboBox::from_id_salt("image3d_category")
-            .selected_text(format!("Category: {}", image3d.category.label()))
+            .selected_text(t_fmt("ai.category_fmt", "cat", i18n::furniture_category_label(image3d.category)))
             .show_ui(ui, |ui| {
                 for cat in FurnitureCategory::ALL {
-                    ui.selectable_value(&mut image3d.category, cat, cat.label());
+                    ui.selectable_value(&mut image3d.category, cat, i18n::furniture_category_label(cat));
                 }
             });
 
         egui::ComboBox::from_id_salt("image3d_provider")
-            .selected_text(image3d.provider.label())
+            .selected_text(i18n::image3d_model_label(image3d.provider))
             .show_ui(ui, |ui| {
                 ui.selectable_value(
                     &mut image3d.provider,
                     UiModelKind::Sf3d,
-                    UiModelKind::Sf3d.label(),
+                    i18n::image3d_model_label(UiModelKind::Sf3d),
                 );
                 ui.selectable_value(
                     &mut image3d.provider,
                     UiModelKind::Triposr,
-                    UiModelKind::Triposr.label(),
+                    i18n::image3d_model_label(UiModelKind::Triposr),
                 );
             });
 
-        ui.checkbox(&mut image3d.remove_background, "Auto-remove background");
+        ui.checkbox(&mut image3d.remove_background, crate::i18n::t("ai.auto_bg"));
         ui.checkbox(
             &mut image3d.use_target_dimensions,
-            "Target physical dimensions (m)",
+            crate::i18n::t("ai.target_dims"),
         );
         if image3d.use_target_dimensions {
             match image3d.scale_mode {
                 UiScaleMode::UniformFit => {
                     ui.add(
                         egui::Slider::new(&mut image3d.target_h, 0.2..=3.0)
-                            .text("Target Height (Y m)"),
+                            .text(crate::i18n::t("ai.target_height")),
                     );
-                    ui.small("Width & Depth scale uniformly from AI mesh proportions.");
+                    ui.small(crate::i18n::t("ai.width_depth_scale"));
                 }
                 UiScaleMode::ExactNonUniform => {
-                    ui.add(egui::Slider::new(&mut image3d.target_w, 0.2..=4.0).text("Width (X m)"));
-                    ui.add(egui::Slider::new(&mut image3d.target_h, 0.2..=3.0).text("Height (Y m)"));
-                    ui.add(egui::Slider::new(&mut image3d.target_d, 0.2..=4.0).text("Depth (Z m)"));
+                    ui.add(egui::Slider::new(&mut image3d.target_w, 0.2..=4.0).text(crate::i18n::t("ai.width_x")));
+                    ui.add(egui::Slider::new(&mut image3d.target_h, 0.2..=3.0).text(crate::i18n::t("ai.height_y")));
+                    ui.add(egui::Slider::new(&mut image3d.target_d, 0.2..=4.0).text(crate::i18n::t("ai.depth_z")));
                 }
                 UiScaleMode::NativeRaw => {
-                    ui.small("Uses unscaled native bounds returned by the AI model.");
+                    ui.small(crate::i18n::t("ai.unscaled_bounds"));
                 }
             }
         }
 
-        egui::CollapsingHeader::new("Advanced generation options")
+        egui::CollapsingHeader::new(crate::i18n::t("ai.advanced"))
             .default_open(false)
             .show(ui, |ui| {
                 egui::ComboBox::from_id_salt("image3d_tex_res")
-                    .selected_text(format!("{}px texture", image3d.texture_resolution))
+                    .selected_text(t_fmt("ai.tex_px", "n", image3d.texture_resolution))
                     .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut image3d.texture_resolution, 512, "512px (Fast)");
+                        ui.selectable_value(&mut image3d.texture_resolution, 512, crate::i18n::t("ai.tex_512"));
                         ui.selectable_value(
                             &mut image3d.texture_resolution,
                             1024,
-                            "1024px (Default)",
+                            crate::i18n::t("ai.tex_1024"),
                         );
                         ui.selectable_value(
                             &mut image3d.texture_resolution,
                             2048,
-                            "2048px (High)",
+                            crate::i18n::t("ai.tex_2048"),
                         );
                     });
                 ui.add(
                     egui::Slider::new(&mut image3d.foreground_ratio, 0.65..=0.98)
-                        .text("Foreground fill ratio"),
+                        .text(crate::i18n::t("ai.fg_ratio")),
                 );
                 if image3d.provider == UiModelKind::Sf3d {
                     egui::ComboBox::from_id_salt("image3d_remesh")
-                        .selected_text(format!("Remesh: {}", image3d.remesh_option))
+                        .selected_text(t_fmt("ai.remesh", "mode", &image3d.remesh_option))
                         .show_ui(ui, |ui| {
                             ui.selectable_value(
                                 &mut image3d.remesh_option,
                                 "none".into(),
-                                "none (raw isosurface)",
+                                crate::i18n::t("ai.remesh_none"),
                             );
                             ui.selectable_value(
                                 &mut image3d.remesh_option,
                                 "triangle".into(),
-                                "triangle (isotropic)",
+                                crate::i18n::t("ai.remesh_tri"),
                             );
                             ui.selectable_value(
                                 &mut image3d.remesh_option,
                                 "quad".into(),
-                                "quad (dominant)",
+                                crate::i18n::t("ai.remesh_quad"),
                             );
                         });
                 } else {
                     egui::ComboBox::from_id_salt("image3d_mc_res")
-                        .selected_text(format!("Mesh grid: {}³", image3d.mc_resolution))
+                        .selected_text(t_fmt("ai.mesh_grid", "n", image3d.mc_resolution))
                         .show_ui(ui, |ui| {
-                            ui.selectable_value(&mut image3d.mc_resolution, 128, "128³ (Fast)");
+                            ui.selectable_value(&mut image3d.mc_resolution, 128, crate::i18n::t("ai.grid_128"));
                             ui.selectable_value(
                                 &mut image3d.mc_resolution,
                                 196,
-                                "196³ (Balanced)",
+                                crate::i18n::t("ai.grid_196"),
                             );
                             ui.selectable_value(
                                 &mut image3d.mc_resolution,
                                 256,
-                                "256³ (High detail)",
+                                crate::i18n::t("ai.grid_256"),
                             );
                         });
                 }
                 if image3d.use_target_dimensions {
                     egui::ComboBox::from_id_salt("image3d_scale_mode")
-                        .selected_text(image3d.scale_mode.label())
+                        .selected_text(i18n::image3d_scale_label(image3d.scale_mode))
                         .show_ui(ui, |ui| {
                             ui.selectable_value(
                                 &mut image3d.scale_mode,
                                 UiScaleMode::UniformFit,
-                                UiScaleMode::UniformFit.label(),
+                                i18n::image3d_scale_label(UiScaleMode::UniformFit),
                             );
                             ui.selectable_value(
                                 &mut image3d.scale_mode,
                                 UiScaleMode::ExactNonUniform,
-                                UiScaleMode::ExactNonUniform.label(),
+                                i18n::image3d_scale_label(UiScaleMode::ExactNonUniform),
                             );
                             ui.selectable_value(
                                 &mut image3d.scale_mode,
                                 UiScaleMode::NativeRaw,
-                                UiScaleMode::NativeRaw.label(),
+                                i18n::image3d_scale_label(UiScaleMode::NativeRaw),
                             );
                         });
                 }
@@ -2552,7 +2587,7 @@ fn draw_local_image3d_section(
 
         ui.add_space(4.0);
         if ui
-            .add_enabled(!busy, egui::Button::new("Generate 3D Model (Local GPU)"))
+            .add_enabled(!busy, egui::Button::new(crate::i18n::t("ai.generate")))
             .clicked()
         {
             start_local_3d_generation(
@@ -2574,23 +2609,23 @@ fn draw_image3d_preview_step(
 ) {
     let busy = image3d.is_busy();
     let Some(meta) = image3d.completed_meta.clone() else {
-        ui.label("No 3D preview yet.");
-        ui.weak("Generate a model on step 2 — a turntable preview dialog opens when ready.");
-        if ui.button("< Back to Local 3D").clicked() {
+        ui.label(crate::i18n::t("ai.no_preview"));
+        ui.weak(crate::i18n::t("ai.generate_step2"));
+        if ui.button(crate::i18n::t("ai.back_local3d")).clicked() {
             ai.ai_import_step = 1;
         }
         return;
     };
     if image3d.completed_job_id.is_none() {
-        ui.label("No 3D preview yet.");
-        if ui.button("< Back to Local 3D").clicked() {
+        ui.label(crate::i18n::t("ai.no_preview"));
+        if ui.button(crate::i18n::t("ai.back_local3d")).clicked() {
             ai.ai_import_step = 1;
         }
         return;
     }
 
     egui::Frame::group(ui.style()).show(ui, |ui| {
-        ui.strong("3D Preview Ready — review in the dialog");
+        ui.strong(crate::i18n::t("ai.preview_ready"));
         ui.add_space(4.0);
         ui.small(format!(
             "Model: {} ({}) · {} tris, {} verts",
@@ -2620,23 +2655,23 @@ fn draw_image3d_preview_step(
 
         ui.add_space(6.0);
         ui.horizontal(|ui| {
-            if ui.button("Open preview dialog").clicked() {
+            if ui.button(crate::i18n::t("ai.open_preview")).clicked() {
                 image3d.preview_dialog_open = true;
             }
             if ui
-                .add_enabled(!busy, egui::Button::new("Approve & Place"))
+                .add_enabled(!busy, egui::Button::new(crate::i18n::t("ai.approve_place")))
                 .clicked()
             {
                 approve_preview_to_library(persist, image3d, true);
             }
             if ui
-                .add_enabled(!busy, egui::Button::new("Approve to Library"))
+                .add_enabled(!busy, egui::Button::new(crate::i18n::t("ai.approve_library")))
                 .clicked()
             {
                 approve_preview_to_library(persist, image3d, false);
             }
             if ui
-                .add_enabled(!busy, egui::Button::new("Discard"))
+                .add_enabled(!busy, egui::Button::new(crate::i18n::t("ai.discard")))
                 .clicked()
             {
                 image3d.discard_preview();
@@ -2676,7 +2711,7 @@ fn draw_image3d_preview_dialog(
 
     let mut discard = false;
 
-    egui::Window::new("Generated 3D model")
+    egui::Window::new(crate::i18n::t("ai.generated_title"))
         .open(&mut open)
         .collapsible(false)
         .resizable(true)
@@ -2707,11 +2742,11 @@ fn draw_image3d_preview_dialog(
 
             ui.add_space(6.0);
             ui.horizontal(|ui| {
-                ui.checkbox(&mut image3d.preview_turntable, "Turntable rotate");
+                ui.checkbox(&mut image3d.preview_turntable, crate::i18n::t("ai.turntable"));
                 if !image3d.preview_turntable {
                     ui.add(
                         egui::Slider::new(&mut image3d.preview_yaw, 0.0..=std::f32::consts::TAU)
-                            .text("Yaw"),
+                            .text(crate::i18n::t("ai.yaw")),
                     );
                 }
             });
@@ -2719,19 +2754,19 @@ fn draw_image3d_preview_dialog(
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 if ui
-                    .add_enabled(!busy, egui::Button::new("Approve & Place"))
+                    .add_enabled(!busy, egui::Button::new(crate::i18n::t("ai.approve_place")))
                     .clicked()
                 {
                     approve_preview_to_library(persist, image3d, true);
                 }
                 if ui
-                    .add_enabled(!busy, egui::Button::new("Approve to Library"))
+                    .add_enabled(!busy, egui::Button::new(crate::i18n::t("ai.approve_library")))
                     .clicked()
                 {
                     approve_preview_to_library(persist, image3d, false);
                 }
                 if ui
-                    .add_enabled(!busy, egui::Button::new("Discard"))
+                    .add_enabled(!busy, egui::Button::new(crate::i18n::t("ai.discard")))
                     .clicked()
                 {
                     discard = true;
@@ -2774,26 +2809,26 @@ fn status_looks_error(s: &str) -> bool {
 }
 
 fn snap_panel(ui: &mut Ui, workspace: &mut Workspace) {
-    ui.heading("Snapping");
-    ui.checkbox(&mut workspace.editor.snap.enabled, "Grid snap");
+    ui.heading(crate::i18n::t("snap.heading"));
+    ui.checkbox(&mut workspace.editor.snap.enabled, crate::i18n::t("snap.grid"));
     ui.add_enabled(
         workspace.editor.snap.enabled,
-        egui::Slider::new(&mut workspace.editor.snap.grid_size, 0.05..=1.0).text("Grid (m)"),
+        egui::Slider::new(&mut workspace.editor.snap.grid_size, 0.05..=1.0).text(crate::i18n::t("snap.grid_m")),
     );
-    ui.checkbox(&mut workspace.editor.snap.wall_snap, "Wall snap");
+    ui.checkbox(&mut workspace.editor.snap.wall_snap, crate::i18n::t("snap.wall"));
     ui.checkbox(
         &mut workspace.editor.snap.room_boundary_snap,
-        "Room boundary snap",
+        crate::i18n::t("snap.room_boundary"),
     )
-    .on_hover_text("Snap to open-plan mathematical room edges");
+    .on_hover_text(crate::i18n::t("snap.room_boundary_hint"));
     ui.add_enabled(
         workspace.editor.snap.wall_snap || workspace.editor.snap.room_boundary_snap,
         egui::Slider::new(&mut workspace.editor.snap.wall_snap_distance, 0.05..=0.5)
-            .text("Wall pull (m)"),
+            .text(crate::i18n::t("snap.wall_pull")),
     );
     ui.checkbox(
         &mut workspace.editor.snap.furniture_align,
-        "Align to furniture",
+        crate::i18n::t("snap.align_furniture"),
     );
     ui.add_enabled(
         workspace.editor.snap.furniture_align,
@@ -2801,24 +2836,24 @@ fn snap_panel(ui: &mut Ui, workspace: &mut Workspace) {
             &mut workspace.editor.snap.furniture_align_distance,
             0.05..=0.4,
         )
-        .text("Align pull (m)"),
+        .text(crate::i18n::t("snap.align_pull")),
     );
 
     ui.separator();
-    ui.heading("Rulers & Guides");
-    ui.checkbox(&mut workspace.editor.snap.show_guides, "Measurement guides")
-        .on_hover_text("Pokazuj linijki odleglosci podczas przesuwania mebla");
+    ui.heading(crate::i18n::t("snap.rulers"));
+    ui.checkbox(&mut workspace.editor.snap.show_guides, crate::i18n::t("furnish.measurement_guides"))
+        .on_hover_text(crate::i18n::t("snap.show_rulers"));
     ui.add_enabled_ui(workspace.editor.snap.show_guides, |ui| {
         ui.checkbox(
             &mut workspace.editor.snap.show_room_boundary_guides,
-            "Room boundary guides (dashed)",
+            crate::i18n::t("furnish.room_boundary_guides"),
         )
-        .on_hover_text("Przerywane linijki do matematycznych krawedzi pokoju / strefy open-space");
+        .on_hover_text(crate::i18n::t("snap.show_dashed"));
         ui.checkbox(
             &mut workspace.editor.snap.show_alignment_guides,
-            "Furniture alignment lines",
+            crate::i18n::t("furnish.alignment_lines"),
         )
-        .on_hover_text("Linie wyrownania krawedzi i srodkow mebli");
+        .on_hover_text(crate::i18n::t("snap.show_align"));
     });
 }
 
@@ -2829,7 +2864,7 @@ fn room_inspector(ui: &mut Ui, workspace: &mut Workspace) {
 
     let (mut name, mut width, mut depth, mut height, openings) = {
         let Some(room) = workspace.rooms.iter().find(|r| r.id == room_id) else {
-            ui.label("Selected room missing.");
+            ui.label(crate::i18n::t("layout.selected_missing"));
             return;
         };
         (
@@ -2841,15 +2876,15 @@ fn room_inspector(ui: &mut Ui, workspace: &mut Workspace) {
         )
     };
 
-    ui.label("Room");
-    ui.label(format!("ID: {room_id}"));
+    ui.label(crate::i18n::t("layout.room"));
+    ui.label(t_fmt("layout.room_id", "id", room_id));
     ui.horizontal(|ui| {
-        ui.label("Name");
+        ui.label(crate::i18n::t("project.name"));
         if ui
             .add(
                 egui::TextEdit::singleline(&mut name)
                     .desired_width(160.0)
-                    .hint_text("Room name"),
+                    .hint_text(crate::i18n::t("layout.room_name")),
             )
             .changed()
         {
@@ -2858,16 +2893,16 @@ fn room_inspector(ui: &mut Ui, workspace: &mut Workspace) {
     });
 
     ui.separator();
-    ui.label("Dimensions (meters)");
+    ui.label(crate::i18n::t("layout.dimensions_m"));
     let mut changed = false;
     changed |= ui
-        .add(egui::Slider::new(&mut width, 1.0..=30.0).text("Width (X)"))
+        .add(egui::Slider::new(&mut width, 1.0..=30.0).text(crate::i18n::t("layout.width_x")))
         .changed();
     changed |= ui
-        .add(egui::Slider::new(&mut depth, 1.0..=30.0).text("Depth (Z)"))
+        .add(egui::Slider::new(&mut depth, 1.0..=30.0).text(crate::i18n::t("layout.depth_z")))
         .changed();
     changed |= ui
-        .add(egui::Slider::new(&mut height, 1.0..=6.0).text("Height (Y)"))
+        .add(egui::Slider::new(&mut height, 1.0..=6.0).text(crate::i18n::t("layout.height_y")))
         .changed();
     if changed {
         if let Err(err) = workspace.set_selected_dimensions(width, depth, height) {
@@ -2876,16 +2911,16 @@ fn room_inspector(ui: &mut Ui, workspace: &mut Workspace) {
     }
 
     if let Some(room) = workspace.selected_room() {
-        ui.weak(format!("Floor area: {:.2} m²", room.floor_area()));
+        ui.weak(t_fmt("layout.floor_area", "area", format!("{:.2}", room.floor_area())));
     }
 
     ui.separator();
-    ui.heading("Openings");
+    ui.heading(crate::i18n::t("layout.openings"));
     ui.horizontal(|ui| {
-        if ui.button("Add door").clicked() {
+        if ui.button(crate::i18n::t("layout.add_door")).clicked() {
             let _ = workspace.add_opening_to_selected(OpeningKind::Door, WallSide::South);
         }
-        if ui.button("Add window").clicked() {
+        if ui.button(crate::i18n::t("layout.add_window")).clicked() {
             let _ = workspace.add_opening_to_selected(OpeningKind::Window, WallSide::North);
         }
     });
@@ -2894,13 +2929,7 @@ fn room_inspector(ui: &mut Ui, workspace: &mut Workspace) {
     let mut remove: Option<domain::EntityId> = None;
     for opening in &openings {
         ui.horizontal(|ui| {
-            ui.label(format!(
-                "{} · {} · {:.2}×{:.2} m",
-                opening.kind.label(),
-                opening.wall.true_cardinal(north_face).label(),
-                opening.width,
-                opening.height
-            ));
+            ui.label(format!("{} · {} · {:.2}×{:.2} m", i18n::opening_kind_label(opening.kind), i18n::cardinal_label(opening.wall.true_cardinal(north_face)), opening.width, opening.height));
             if ui.small_button("✕").clicked() {
                 remove = Some(opening.id);
             }
@@ -2918,14 +2947,14 @@ fn furniture_inspector(ui: &mut Ui, workspace: &mut Workspace) {
 
     let sel_count = workspace.editor.selection.len().max(1);
     if sel_count > 1 {
-        ui.label(format!("{sel_count} items selected"));
-        ui.weak("Drag in viewport to move together. Inspector edits the primary item.");
+        ui.label(t_fmt("furnish.multi_selected", "n", sel_count));
+        ui.weak(crate::i18n::t("furnish.multi_hint"));
         ui.separator();
     }
 
     let (def_name, room_name, mut x, mut z, yaw, mut w, mut h, mut d) = {
         let Some(f) = workspace.furniture.iter().find(|f| f.id == id) else {
-            ui.label("Selected furniture missing.");
+            ui.label(crate::i18n::t("furnish.missing"));
             return;
         };
         let name = workspace
@@ -2946,13 +2975,13 @@ fn furniture_inspector(ui: &mut Ui, workspace: &mut Workspace) {
         )
     };
 
-    ui.label("Furniture");
+    ui.label(crate::i18n::t("furnish.furniture"));
     ui.label(&def_name);
-    ui.label(format!("Room: {room_name}"));
+    ui.label(t_fmt("furnish.room_name", "name", &room_name));
     ui.label(format!("ID: {id}"));
 
     ui.separator();
-    ui.label("Transform");
+    ui.label(crate::i18n::t("furnish.transform"));
     let mut moved = false;
     moved |= ui
         .add(egui::Slider::new(&mut x, -20.0..=40.0).text("X"))
@@ -2966,7 +2995,7 @@ fn furniture_inspector(ui: &mut Ui, workspace: &mut Workspace) {
 
     let mut yaw_deg = yaw.to_degrees();
     if ui
-        .add(egui::Slider::new(&mut yaw_deg, -180.0..=180.0).text("Yaw °"))
+        .add(egui::Slider::new(&mut yaw_deg, -180.0..=180.0).text(crate::i18n::t("furnish.yaw")))
         .changed()
     {
         workspace.rotate_selected_furniture(yaw_deg.to_radians());
@@ -2979,19 +3008,19 @@ fn furniture_inspector(ui: &mut Ui, workspace: &mut Workspace) {
             workspace.rotate_selected_by(FRAC_PI_2);
         }
     });
-    ui.weak("Q / E · Ctrl+scroll (Shift = finer)");
+    ui.weak(crate::i18n::t("furnish.rot_hint"));
 
     ui.separator();
-    ui.label("Dimensions (meters) — regenerates mesh");
+    ui.label(crate::i18n::t("furnish.dims_regen"));
     let mut dim_changed = false;
     dim_changed |= ui
-        .add(egui::Slider::new(&mut w, 0.2..=4.0).text("Width (X)"))
+        .add(egui::Slider::new(&mut w, 0.2..=4.0).text(crate::i18n::t("layout.width_x")))
         .changed();
     dim_changed |= ui
-        .add(egui::Slider::new(&mut h, 0.2..=3.0).text("Height (Y)"))
+        .add(egui::Slider::new(&mut h, 0.2..=3.0).text(crate::i18n::t("layout.height_y")))
         .changed();
     dim_changed |= ui
-        .add(egui::Slider::new(&mut d, 0.2..=4.0).text("Depth (Z)"))
+        .add(egui::Slider::new(&mut d, 0.2..=4.0).text(crate::i18n::t("layout.depth_z")))
         .changed();
     if dim_changed {
         workspace.set_selected_furniture_dimensions(Vec3::new(w, h, d));
@@ -2999,16 +3028,16 @@ fn furniture_inspector(ui: &mut Ui, workspace: &mut Workspace) {
 
     ui.separator();
     ui.horizontal(|ui| {
-        if ui.button("Duplicate").on_hover_text("Ctrl+D").clicked() {
+        if ui.button(crate::i18n::t("furnish.duplicate")).on_hover_text("Ctrl+D").clicked() {
             let _ = workspace.duplicate_selected_furniture();
         }
         if ui
-            .button("Delete")
-            .on_hover_text("Delete / Backspace")
+            .button(crate::i18n::t("dialog.delete"))
+            .on_hover_text(crate::i18n::t("furnish.delete_key"))
             .clicked()
         {
             workspace.delete_selected_furniture();
         }
     });
-    ui.weak("Ctrl+D duplicate · Delete remove · Arrows nudge");
+    ui.weak(crate::i18n::t("furnish.actions_hint"));
 }

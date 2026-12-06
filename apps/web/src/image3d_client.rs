@@ -221,8 +221,7 @@ impl Default for Image3dUiState {
             active_job_id: None,
             job_stage: String::new(),
             job_progress: 0.0,
-            status_message: "Select a furniture photo or product image to generate a 3D model."
-                .into(),
+            status_message: crate::i18n::t("image3d.status.select"),
             status_is_error: false,
             poll_accum: 0.0,
             poll_in_flight: false,
@@ -248,7 +247,7 @@ impl Image3dUiState {
         self.completed_meta = None;
         self.completed_preview_def = None;
         self.preview_dialog_open = false;
-        self.status_message = "Discarded unapproved 3D preview.".into();
+        self.status_message = crate::i18n::t("image3d.status.discarded");
         self.status_is_error = false;
     }
 }
@@ -374,11 +373,11 @@ pub fn pick_furniture_photo(state: &mut Image3dUiState) {
                     state.use_product_image = false;
                     state.status_is_error = false;
                     state.status_message =
-                        "Photo selected — configure dimensions & click Generate 3D Model.".into();
+                        crate::i18n::t("image3d.status.photo_selected");
                 }
                 Err(e) => {
                     state.status_is_error = true;
-                    state.status_message = format!("Failed reading photo: {e}");
+                    state.status_message = crate::i18n::t_fmt("image3d.status.read_failed", "err", e);
                 }
             }
         }
@@ -455,7 +454,7 @@ pub fn start_local_3d_generation(
     if image_b64.is_none() && selected_url.is_none() {
         state.status_is_error = true;
         state.status_message =
-            "Choose a local furniture photo or select an extracted product image first.".into();
+            crate::i18n::t("image3d.status.need_image");
         return;
     }
 
@@ -496,7 +495,7 @@ pub fn start_local_3d_generation(
     state.status_is_error = false;
     state.job_progress = 0.02;
     state.job_stage = "submitting".into();
-    state.status_message = "Submitting local 3D generation job…".into();
+    state.status_message = crate::i18n::t("image3d.status.submitting");
 
     let url = format!(
         "{}/api/image3d/generate",
@@ -556,7 +555,7 @@ pub fn approve_preview_to_library(
 
     state.approve_in_flight = true;
     state.status_is_error = false;
-    state.status_message = "Approving & normalizing 3D asset into Furniture Library…".into();
+    state.status_message = crate::i18n::t("image3d.status.approving");
 
     let url = format!(
         "{}/api/image3d/jobs/{job_id}/approve",
@@ -631,7 +630,7 @@ pub fn poll_image3d_system(
                 state.use_product_image = false;
                 state.status_is_error = false;
                 state.status_message =
-                    "Photo loaded — configure dimensions & click Generate 3D Model.".into();
+                    crate::i18n::t("image3d.status.photo_loaded");
             }
             ClientEvent::JobUpdated(res) => {
                 state.poll_in_flight = false;

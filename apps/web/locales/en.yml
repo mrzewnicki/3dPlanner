@@ -1,0 +1,590 @@
+_version: 1
+ai.advanced: Advanced generation options
+ai.analyze_photo: Analyze photo...
+ai.analyze_photo_hint: Upload a furniture photo for GPT vision analysis
+ai.approve_library: Approve to Library
+ai.approve_place: "Approve & Place"
+ai.auto_bg: Auto-remove background
+ai.back: < Back
+ai.back_local3d: < Back to Local 3D
+ai.brand: Brand
+ai.brand_url: "Brand: %{brand} · URL: %{url}"
+ai.cancel_gen: Cancel generation
+ai.category_fmt: "Category: %{cat}"
+ai.checking: "Checking local GPU & model readiness..."
+ai.choose_photo: Choose photo...
+ai.choose_photo_hint: "Select a local PNG, JPG, or WebP photo of a single piece of furniture"
+ai.create_manual: Create manual definition
+ai.depth_m: Depth (m)
+ai.depth_z: Depth (Z m)
+ai.description: Description
+ai.discard: Discard
+ai.emdash: —
+ai.fg_ratio: Foreground fill ratio
+ai.generate: Generate 3D Model (Local GPU)
+ai.generate_step2: Generate a model on step 2 — a turntable preview dialog opens when ready.
+ai.generated_title: Generated 3D model
+ai.generation: Generation
+ai.gpt_photo: GPT photo analysis
+ai.gpt_photo_hint: "Upload a furniture photo — OpenAI vision fills name, category, and dimensions."
+ai.gpu: "GPU: %{name} (%{mb} MB, %{vram}) · %{state}"
+ai.grid_128: 128³ (Fast)
+ai.grid_196: 196³ (Balanced)
+ai.grid_256: 256³ (High detail)
+ai.height_m: Height (m)
+ai.height_y: Height (Y m)
+ai.image_gpt: "Image: %{name} (from GPT analyze)"
+ai.image_gpt_available: "Image: GPT analyze photo available — will use on handoff"
+ai.image_name: "Image: %{name}"
+ai.image_none: "Image: none yet — choose a photo or import a URL on step 1"
+ai.image_url: "Image: product URL #%{n}"
+ai.import_url: Import from URL
+ai.import_url_hint: "POST /api/furniture/from-url (extracts metadata, dimensions and product images)"
+ai.input_image: Input image
+ai.install_verify: Install / Verify Model
+ai.installed: "[OK] Installed"
+ai.local3d: Local 3D Generation
+ai.manual_hint: "Edit fields after GPT / URL, or create a procedural definition by hand."
+ai.manual_review: Manual review
+ai.mesh_grid: "Mesh grid: %{n}³"
+ai.model_setup: "Model weights & offline setup"
+ai.model_stats: "Model: %{name} (%{kind}) · %{tris} tris, %{verts} verts"
+ai.next: Next
+ai.next_local3d: "Next: Local 3D"
+ai.next_preview: "Next: Preview"
+ai.no_pending: "No pending furniture definition — import, analyze, or create manual first"
+ai.no_preview: No 3D preview yet.
+ai.norm_bounds: "Normalized bounds: %{w} × %{h} × %{d} m  (provenance: %{prov})"
+ai.not_installed: "[ ] Not installed"
+ai.open_preview: Open preview dialog
+ai.place_procedural: Place procedural result
+ai.place_procedural_hint: Adds pending procedural definition to catalog and room
+ai.placed: Placed AI/manual furniture
+ai.prepared: "Prepared from Source & GPT"
+ai.preview_ready: 3D Preview Ready — review in the dialog
+ai.preview_stats: "%{name} · %{tris} tris · %{w}×%{h}×%{d} m"
+ai.product_image_n: "Product image #%{n}"
+ai.product_url: Product URL import
+ai.product_url_hint: "Fetches product images, brand, and dimensions for Local 3D."
+ai.proportion_note: "Note: AI mesh proportions differ by %{pct}% from target W×D. Use Exact W × H × D box in Advanced options on step 2 if exact fit is desired."
+ai.ready_offline: Ready (Offline)
+ai.ref_photo_kept: "Reference photo kept for Local 3D: %{name}"
+ai.refresh: Refresh
+ai.remesh: "Remesh: %{mode}"
+ai.remesh_none: none (raw isosurface)
+ai.remesh_quad: quad (dominant)
+ai.remesh_tri: triangle (isotropic)
+ai.setup_needed: Setup Needed
+ai.step1: "1 · Source & GPT"
+ai.step1_hint: "Prepare metadata with GPT photo analysis, product URL, or manual fields before generating a local mesh."
+ai.step2: 2 · Local 3D
+ai.step2_hint: "Generate a textured GLB on the local GPU using the prepared name, dimensions, and image."
+ai.step3: 3 · Preview
+ai.step3_hint: "Review the generated mesh in the preview dialog, then approve or discard."
+ai.target_dims: Target physical dimensions (m)
+ai.target_height: Target Height (Y m)
+ai.tex_1024: 1024px (Default)
+ai.tex_2048: 2048px (High)
+ai.tex_512: 512px (Fast)
+ai.tex_px: "%{n}px texture"
+ai.turntable: Turntable rotate
+ai.unscaled_bounds: Uses unscaled native bounds returned by the AI model.
+ai.use_url_image: "Use image from imported URL (%{n} found)"
+ai.width_depth_scale: "Width & Depth scale uniformly from AI mesh proportions."
+ai.width_m: Width (m)
+ai.width_x: Width (X m)
+ai.yaw: Yaw
+ai_status.analyze_failed: "Analyze failed: %{err}"
+ai_status.analyze_polling: "Analyze started (provider=%{provider}) — polling…"
+ai_status.analyze_started: Analyze started — contacting server…
+ai_status.choose_floor: Choose a floor-plan image…
+ai_status.choose_furniture: Choose a furniture photo…
+ai_status.custom_piece: Custom piece
+ai_status.fetching: Fetching product page…
+ai_status.furniture_analyze_failed: "Furniture analyze failed: %{err}"
+ai_status.furniture_ready: "Furniture ready (%{name}) — continue to Local 3D or Place procedural"
+ai_status.furniture_started: "Furniture analyze started (%{provider}) — photo kept for Local 3D"
+ai_status.import_failed: "Import failed (%{err}). Fill manual fields and Create manual definition."
+ai_status.imported_gaps: "Imported with gaps — review fields, then continue to Local 3D"
+ai_status.manual_local: Manual definition ready (local) — continue to Local 3D or Place procedural
+ai_status.manual_ready: Manual definition ready — continue to Local 3D or Place procedural
+ai_status.no_image: No image selected
+ai_status.no_preview: No floor plan analysis to preview — Upload → Analyze first
+ai_status.no_rooms_map: Proposal has no rooms to map
+ai_status.paste_url: Paste a product URL first
+ai_status.preview_failed: "Preview failed: %{err}"
+ai_status.previewed: Previewed from server and reloaded into the scene — review Layout
+ai_status.product_imported: Product imported — continue to Local 3D or Place procedural
+ai_status.upload_begin: Upload a floor-plan image to begin
+ai_status.upload_failed: "Upload failed: %{err}"
+ai_status.upload_plan_first: Upload a floor plan first
+ai_status.uploaded: "Uploaded %{filename}"
+ai_status.uploading: "Uploading %{filename}…"
+calc.add_door: + Door
+calc.add_niche: + Niche
+calc.add_vertex: + Add corner
+calc.add_window: + Window
+calc.area_m2: Surface area (m²)
+calc.arm_width: "Arm width:"
+calc.base_height: "Base height:"
+calc.beam_height: "Beam height:"
+calc.bottom_base: "Bottom base:"
+calc.center_origin: Center origin
+calc.center_origin_hint: Place grid origin at the surface center
+calc.cut_density_warn: ⚠ High cut-density zone
+calc.detach: Detach as custom
+calc.detach_hint: "Keep the current shape and dimensions, but switch to an independent surface outside the project."
+calc.drag_corners: "Drag corners on the canvas or edit points:"
+calc.element_label: "Element:"
+calc.fit_view: Fit view
+calc.fit_view_hint: Center and fit zoom to the surface
+calc.from_room: 🏠 From project room
+calc.from_room_hint: "Load a real wall, floor, or ceiling from a project room along with its windows and doors."
+calc.grout: "Grout width:"
+calc.grout_hint: Joint (grout) width in millimeters
+calc.height: "Height:"
+calc.height_y: "Height (Y):"
+calc.left_arm: "Left arm:"
+calc.leg_width: "Leg width:"
+calc.manual_hint: "Independent surface outside the project — pick any shape preset (L, U, T, trapezoid, circle) or draw a custom polygon."
+calc.manual_mode: ✎ Entered manually
+calc.matches_project: Matches project room dimensions
+calc.mode_manual: "Mode: Custom surface (outside project)"
+calc.modified_local: Modified locally in the calculator
+calc.no_rooms_hint: No rooms in the project — add a room in the Layout tab.
+calc.offcut_heading: Offcut reuse and purchase
+calc.offset: "Offset:"
+calc.offset_half: 1/2
+calc.offset_half_hint: Offset every other row by half the tile length
+calc.offset_third: 1/3
+calc.offset_third_hint: Offset successive rows by 1/3 of the tile length
+calc.offset_x_hint: Horizontal offset of the starting grid (cm)
+calc.offset_xy: "Offset X / Y:"
+calc.offset_y_hint: Vertical offset of the starting grid (cm)
+calc.opening_h_hint: Opening height (m)
+calc.opening_w_hint: Opening width (m)
+calc.openings_n: "Openings (%{n})"
+calc.pack_hint: Number of pieces in one commercial pack
+calc.pack_size: "Pieces per pack:"
+calc.pattern.bond: Running Bond (Brick)
+calc.pattern.diamond: Diamond 45°
+calc.pattern.grid: Grid (Straight)
+calc.pattern.herringbone: Herringbone
+calc.pattern.hex: Hexagonal (Honeycomb)
+calc.pattern_grout: "Pattern, grout and grid positioning"
+calc.pattern_label: "Laying pattern:"
+calc.preset.circle: Circle
+calc.preset.custom: Custom Polygon
+calc.preset.l: L-Shape
+calc.preset.rect: Rectangle (Default)
+calc.preset.square: Square
+calc.preset.t: T-Shape
+calc.preset.trap: Trapezoid / Sloped
+calc.preset.u: U-Shape
+calc.quick_pick: "Quick pick:"
+calc.radius: "Radius:"
+calc.remove_opening: Remove opening
+calc.remove_vertex: Remove corner
+calc.reset_origin: Reset origin
+calc.reset_origin_hint: Reset grid origin offset to zero
+calc.restore: ↺ Restore from project
+calc.restore_hint: Undo manual changes and reload original dimensions and openings for this wall/floor from the room.
+calc.results: Results
+calc.reuse_hint: Try to place remaining offcuts before cutting a new full tile
+calc.reuse_offcuts: Reuse cut fragments
+calc.right_arm: "Right arm:"
+calc.room_label: "Room:"
+calc.rotation: "Grid rotation angle:"
+calc.rotation_hint: Rotation of the entire tile grid in degrees
+calc.row_offset: "Row offset:"
+calc.segments: "Segments:"
+calc.shape: "Shape:"
+calc.show_cuts: Cut tiles
+calc.show_dims: Edge dimensions
+calc.show_full: Full tiles
+calc.show_grid: Metric grid
+calc.show_grout: Grout lines
+calc.show_tiles: Show tile layout
+calc.side: "Side:"
+calc.standalone_name: Custom surface (outside project)
+calc.surface_heading: 1. Surface Area
+calc.tile.hex: Hexagon
+calc.tile.rect: Rectangle
+calc.tile.square: Square
+calc.tile_demand: Tile demand
+calc.tile_flat: "Size (flat-to-flat):"
+calc.tile_flat_hint: Incircle diameter (flat to flat) in centimeters
+calc.tile_format: Tile format and shape
+calc.tile_height: "Height:"
+calc.tile_height_hint: Tile height in centimeters
+calc.tile_shape: "Shape:"
+calc.tile_side: "Tile side:"
+calc.tile_side_hint: Tile side length in centimeters
+calc.tile_width: "Width:"
+calc.tile_width_hint: Tile width in centimeters
+calc.tiles_heading: "2. Tiles & Layout"
+calc.to_polygon: Convert to polygon
+calc.to_polygon_hint: Convert the shape into a free-corner polygon
+calc.tool.add: Add point on edge
+calc.tool.add_tip: Click any surface edge to split it and add a new corner.
+calc.tool.cutout: Draw opening (cutout)
+calc.tool.cutout_tip: "Drag a rectangle inside the surface to cut an opening (e.g. window, door, niche)."
+calc.tool.move: Move corner / opening
+calc.tool.move_tip: Drag a polygon vertex or opening rectangle (door/window/niche) on the 2D canvas.
+calc.tool.pan: Pan view
+calc.tool.pan_tip: Drag with left mouse button (or wheel/right button) to pan the view.
+calc.top_edge: "Top edge:"
+calc.top_width: "Top width:"
+calc.total_height: "Total height:"
+calc.total_width: "Total width:"
+calc.view_2d: 2D View
+calc.waste_hint: Percentage margin added to the order
+calc.waste_margin: "Purchase margin:"
+calc.width_x: "Width (X):"
+calc.zoom_in: Zoom in
+calc.zoom_out: Zoom out
+cardinal.east: East
+cardinal.north: North
+cardinal.south: South
+cardinal.west: West
+cutout.door: Door
+cutout.niche: Niche
+cutout.window: Window
+decorate.apply_all_walls: Apply to all walls
+decorate.apply_all_walls_hint: "Copy this wall's color and texture to every wall in the selected room"
+decorate.clear_texture: Clear texture
+decorate.color: Color
+decorate.custom_texture: Custom texture
+decorate.edit_below: Edit color and texture in the lower-left panel.
+decorate.heading: Decorate
+decorate.hint: "Select a room surface, then edit finish below."
+decorate.no_rooms: No rooms — go back to Layout.
+decorate.none: None
+decorate.pick_surface: Click a surface in the viewport or choose one from the list.
+decorate.select_room: Select a room.
+decorate.select_surface_ctx: Select a surface to see its context.
+decorate.show_ceilings: Show ceilings
+decorate.show_ceilings_hint: Toggle ceiling meshes — enable when painting ceilings
+decorate.surface: Surface
+decorate.surface_finish: Surface finish
+decorate.surfaces: Surfaces
+decorate.texture_id: "Texture: %{id}"
+decorate.texture_preset: Texture preset
+decorate.upload: Upload...
+decorate.upload_hint: PNG or JPG texture for this surface
+dialog.ai_import_title: AI / import
+dialog.cancel: Cancel
+dialog.cannot_undo: This cannot be undone.
+dialog.check_updates: Check for updates
+dialog.close: Close
+dialog.delete: Delete
+dialog.delete_project_title: Delete project?
+dialog.download_install: "Download & Install v%{version} (Safe Update)"
+dialog.download_install_hint: "Saves your current project, downloads AppUpdate.zip, verifies SHA-256, updates app/, and restarts Interior Designer."
+dialog.furniture_library_title: Furniture library
+dialog.github_repo: "GitHub repo:"
+dialog.installed_version: "Installed version: v%{version}"
+dialog.latest_release: "Latest release: v%{version}"
+dialog.this_project: this project
+dialog.update_package: "Update package: %{asset}"
+dialog.updates_guarantee: "Guarantee: Updates replace only `app/` binaries and scripts. Your saved projects (`data/projects`, `data/server-projects`), generated 3D GLB furniture models (`data/assets/uploads/furniture-assets`), and AI weights (`models/`) are never overwritten."
+dialog.updates_title: Application Updates (GitHub Releases)
+dialog.view_on_github: View on GitHub
+export.file: "File: %{name}"
+export.furniture_n: "Furniture instances: %{n}"
+export.furniture_off: "Furniture: omitted"
+export.furniture_on: "Furniture: included"
+export.generate: Generate PDF
+export.generating: Generating…
+export.heading: Export
+export.help: Help
+export.help_blueprint: Blueprint view — captures the 2D blueprint viewport as an image.
+export.help_furniture: Furniture footprints are optional in both modes.
+export.help_paper: A3 gives more sheet area for large layouts; A4 suits single rooms.
+export.help_vector: Vector plan — crisp lines from room data (best for print).
+export.hint: Generate a printable PDF of the floor plan.
+export.include_furniture: Include furniture
+export.landscape: Landscape orientation.
+export.last: Last export
+export.mode_fmt: "Mode: %{mode}"
+export.mode_label: Mode
+export.paper: Paper
+export.paper_fmt: "Paper: %{paper} landscape"
+export.print_mode.blueprint: Blueprint capture
+export.print_mode.vector: Vector plan
+export.readiness: Readiness
+export.rooms: "Rooms: %{n}"
+export.scale: "Scale: 1:%{scale}"
+export.status.camera: Camera unavailable
+export.status.capture_failed: "Canvas capture failed: %{err}"
+export.status.capturing: Capturing viewport…
+export.status.crop_failed: "Crop failed: %{err}"
+export.status.download_failed: "Download failed: %{err}"
+export.status.encoding: Encoding PDF…
+export.status.generating: Generating PDF…
+export.status.need_room: Add at least one room before exporting
+export.status.pdf_failed: "PDF failed: %{err}"
+export.status.preparing: Preparing blueprint view…
+export.status.saved: "Saved %{filename} (1:%{scale})"
+export.status.window: Window unavailable
+export.walls: "Plan walls: %{n}"
+furnish.actions_hint: Ctrl+D duplicate · Delete remove · Arrows nudge
+furnish.ai_btn: AI / import...
+furnish.ai_hint: "Open photo analyze, URL import, and manual furniture tools"
+furnish.alignment_lines: Furniture alignment lines
+furnish.alignment_lines_hint: Show collinear alignment lines when furniture edges line up
+furnish.all: All
+furnish.category: Category
+furnish.clear_search: Clear search
+furnish.create_room_first: Create a room in Layout first.
+furnish.delete_key: Delete / Backspace
+furnish.dims_regen: Dimensions (meters) — regenerates mesh
+furnish.duplicate: Duplicate
+furnish.furniture: Furniture
+furnish.heading: Furnish
+furnish.hint_arrows: Arrows move · Q/E rotate 90°
+furnish.hint_ctrl: Ctrl+scroll rotate · Ctrl+D duplicate
+furnish.hint_lmb: LMB pick · Shift+LMB multi
+furnish.id: "ID: %{id}"
+furnish.in_room: In this room
+furnish.items_count: "%{n} item(s) — custom entries can be removed"
+furnish.library_btn: Furniture library...
+furnish.library_hint: "Browse, search, and filter catalog items to place"
+furnish.measurement_guides: Measurement guides
+furnish.measurement_guides_hint: Show distance guides while placing or moving furniture
+furnish.missing: Selected furniture missing.
+furnish.multi_hint: Drag in viewport to move together. Inspector edits the primary item.
+furnish.multi_selected: "%{n} items selected"
+furnish.no_match: No furniture matches the current search/filter.
+furnish.none_placed: No furniture placed.
+furnish.outside: Outside
+furnish.place_hint: "Click an item to place it, then drag it into any room."
+furnish.remove: Remove
+furnish.remove_hint: Remove from library and delete placed instances of this item
+furnish.room_boundary_guides: Room boundary guides (dashed)
+furnish.room_boundary_guides_hint: Show dashed distance guides to open-plan mathematical room boundaries
+furnish.room_name: "Room: %{name}"
+furnish.rot_hint: Q / E · Ctrl+scroll (Shift = finer)
+furnish.rot_m90: ↺ −90°
+furnish.rot_p90: ↻ +90°
+furnish.search: Search
+furnish.search_hint: "Name, brand, id..."
+furnish.select_furniture: Select furniture in the viewport or list.
+furnish.suffix_custom: " · custom"
+furnish.suffix_glb: " · 3D GLB"
+furnish.transform: Transform
+furnish.yaw: Yaw °
+furniture.bathroom: Bathroom
+furniture.desk: Desk
+furniture.kitchen: Kitchen
+furniture.media: Media
+furniture.seating: Seating
+furniture.sleeping: Sleeping
+furniture.storage: Storage
+furniture.table: Table
+image3d.model.sf3d: Stable Fast 3D (Primary PBR)
+image3d.model.triposr: TripoSR (MIT Fallback)
+image3d.scale.exact: Exact W × H × D box
+image3d.scale.raw: Raw normalized mesh
+image3d.scale.uniform: Uniform fit (preserve proportions)
+image3d.status.approved_library: "Approved `%{name}` to Furniture Library."
+image3d.status.approved_placed: "Approved `%{name}` to library and placed in room."
+image3d.status.approving: "Approving & normalizing 3D asset into Furniture Library…"
+image3d.status.discarded: Discarded unapproved 3D preview.
+image3d.status.installing: "Installing/verifying %{model} weights…"
+image3d.status.need_image: Choose a local furniture photo or select an extracted product image first.
+image3d.status.photo_loaded: "Photo loaded — configure dimensions & click Generate 3D Model."
+image3d.status.photo_selected: "Photo selected — configure dimensions & click Generate 3D Model."
+image3d.status.read_failed: "Failed reading photo: %{err}"
+image3d.status.select: Select a furniture photo or product image to generate a 3D model.
+image3d.status.submitting: Submitting local 3D generation job…
+io.autosave_failed: "Autosave failed: %{err}"
+io.autosaved: "Autosaved → %{path}"
+io.created_server: "Created on server (%{id})"
+io.delete_failed: "Delete failed: %{err}"
+io.deleted: "Deleted %{path}"
+io.load_failed: "Load failed: %{err}"
+io.load_validation: "Load validation failed: %{err}"
+io.loaded: "Loaded ← %{path}"
+io.loaded_server: "Loaded from server (%{id})"
+io.loading_server: "Loading from server (%{id})…"
+io.open_dialog: Open project
+io.project_filter: Space Designer project
+io.save_dialog: Save project
+io.save_failed: "Save failed: %{err}"
+io.saved_local: "Saved locally → %{path}"
+io.saved_server: "Saved to server (%{id})"
+io.saving_server: "Saving to server (%{id})…"
+io.server_load_failed: "Server load failed: %{err}"
+io.server_load_validation: "Server load validation failed: %{err}"
+io.server_save_failed: "Server save failed: %{err}"
+io.server_unreachable: "server unreachable (%{err}) — use local Save instead"
+journey.click_look: Click viewport — look
+journey.click_to_look: Click viewport to look
+journey.controls: Controls
+journey.esc_look: Esc — release look
+journey.eye_height: "Eye height: %{cm} cm"
+journey.eye_hint: Camera eye height matches person height (default 160 cm).
+journey.heading: Journey
+journey.intro: Walk the project as a person. Walls and furniture block movement; doors are passable.
+journey.look_hint: Click the viewport to look around. Escape releases the mouse.
+journey.looking: Looking (Esc to release)
+journey.no_editor: No item editor in Journey — use Layout / Furnish to edit.
+journey.no_rooms: No rooms to spawn in.
+journey.no_toggles: No visibility toggles on this tab yet.
+journey.person_height: Person height
+journey.position: "Position: (%{x}, %{z})"
+journey.respawn: Respawn
+journey.respawn_hint: Return to the center of the selected (or first) room
+journey.room: "Room: %{name}"
+journey.room_none: "Room: —"
+journey.shift: Shift — sprint
+journey.spawn_room: "Spawn room: %{name}"
+journey.wasd: WASD — walk
+layout.add_door: Add door
+layout.add_window: Add window
+layout.blueprint: Blueprint
+layout.blueprint_hint: "Classic architectural blueprint: Prussian blue, linework, dimensions"
+layout.create_room: ＋ Create room
+layout.depth_z: Depth (Z)
+layout.dimensions_m: Dimensions (meters)
+layout.floor_area: "Floor area: %{area} m²"
+layout.heading: Layout
+layout.height_y: Height (Y)
+layout.inspector: Inspector
+layout.no_rooms: No rooms yet — Create room or Project / Analyze.
+layout.openings: Openings
+layout.room: Room
+layout.room_dimensions: Room dimensions
+layout.room_dimensions_hint: "Show width, depth, and height rulers for each room"
+layout.room_id: "ID: %{id}"
+layout.room_name: Room name
+layout.room_names_floor: Room names on floor
+layout.room_names_floor_hint: Room names centered on each floor with a soft outline
+layout.rooms: Rooms
+layout.select_room_edit: Select a room to edit dimensions and openings.
+layout.select_room_name: Select a room above to edit its name.
+layout.selected_missing: Selected room missing.
+layout.selected_room: Selected room
+layout.wall_cutaway: Wall cutaway (3D)
+layout.wall_cutaway_hint: Hides the camera-facing exterior wall so interiors stay readable
+layout.width_x: Width (X)
+menu.guides: Guides
+menu.guides_hint: Distance guides while moving furniture
+menu.lang_en: EN
+menu.lang_hint: Interface language
+menu.lang_pl: PL
+menu.load: Load
+menu.load_hint: Load project JSON
+menu.phase: "Phase 8 · %{coord}"
+menu.redo: Redo
+menu.save: Save
+menu.save_hint: Save current project (local file / browser storage)
+menu.undo: Undo
+menu.update_available: "⬆ Update v%{version}"
+menu.updates: "v%{version} · Updates"
+menu.updates_hint: "Check for application updates on GitHub Releases (projects & generated 3D models are preserved)"
+menu.view_2d_hint: Top-down plan (V / 2)
+menu.view_2d_journey_disabled: 2D is disabled during Journey
+menu.view_3d_hint: Perspective (V / 3)
+menu.view_disabled_calculators: 2D/3D scene view toggle is disabled in Calculators
+opening.door: Door
+opening.window: Window
+project.analyze: Analyze
+project.analyze_hint: Analyze and preview rooms on the Layout tab
+project.analyzing: Analyzing plan...
+project.analyzing_short: Analyzing...
+project.autosave_title: Autosave (recovery)
+project.crash_recovery: Crash-recovery snapshot
+project.delete_hint: Delete this saved project...
+project.floor_plan: Floor plan
+project.heading: Project
+project.lighting: Lighting
+project.lighting_hint: "When off, sun/fill are disabled (flat look); time of day is ignored"
+project.lights_off: Lights off · flat ambient (time of day unused)
+project.load_hint: Load this project
+project.name: Name
+project.no_plan: No plan uploaded yet.
+project.none_yet: No local projects yet — Save from the menubar to create one.
+project.open: Open
+project.open_file: Open file...
+project.open_file_hint: Open a project JSON from disk / picker
+project.open_hint: "Open a saved file, or delete ones you no longer need."
+project.orientation: "Orientation & lighting"
+project.preview_ready: Preview ready — open Layout
+project.ready_analyze: Ready to analyze
+project.replace: Replace...
+project.replace_hint: Upload a different floor-plan image
+project.saved_heading: Saved projects
+project.selection: Selection
+project.show_hide: Show / Hide
+project.sun_status: "%{time} · Sun: %{period}"
+project.time_of_day: Time of day
+project.tools_below: Project tools live above. Open Layout after analyzing a floor plan.
+project.true_north: True north faces
+project.upload: Upload PNG/JPG...
+project.upload_hint: Upload a floor-plan image
+project.uploading: Uploading...
+snap.align_furniture: Align to furniture
+snap.align_pull: Align pull (m)
+snap.grid: Grid snap
+snap.grid_m: Grid (m)
+snap.heading: Snapping
+snap.room_boundary: Room boundary snap
+snap.room_boundary_hint: Snap to open-plan mathematical room edges
+snap.rulers: "Rulers & Guides"
+snap.show_align: Alignment lines for furniture edges and centers
+snap.show_dashed: Dashed rulers to mathematical room / open-space edges
+snap.show_rulers: Show distance rulers while moving furniture
+snap.wall: Wall snap
+snap.wall_pull: Wall pull (m)
+status.counts: "%{rooms} room(s) · %{furniture} furniture · undo %{undo}"
+status.hint.calculators: "Calculators: 1. Surface Area (m²) · 2. Tile Layout & Offcut Reuse · Green: full uncut tiles · Yellow: high cut-density zones"
+status.hint.decorate: "Decorate: click a surface or pick from the list · color / preset / upload texture"
+status.hint.export: "Export: choose A3/A4 · Vector or Blueprint capture · Generate PDF"
+status.hint.furnish: "LMB: select/drag · Shift+LMB: multi · Esc: deselect · Q/E: rotate · Ctrl+Z/Y: undo/redo · V: 2D/3D"
+status.hint.journey: "WASD: walk · Shift: sprint · LMB: look · Esc: release look · walls & furniture block"
+status.hint.layout: "Layout: edit rooms · then Decorate, Furnish, or Journey"
+status.hint.project: "Project: open saved · or Upload / Analyze · preview opens Layout"
+status.north_lighting_off: "N: %{north} · Lighting off"
+status.north_lighting_on: "N: %{north} · %{time} (%{period})"
+status.north_plan_bottom: plan bottom
+status.north_plan_left: plan left
+status.north_plan_right: plan right
+status.north_plan_top: plan top
+status.ready: Ready
+status.view: "View: %{mode}"
+sun.dawn: dawn
+sun.day: day
+sun.dusk: dusk
+sun.night: night
+surface.ceiling: Ceiling
+surface.floor: Floor
+surface.wall: "Wall · %{dir}"
+surface.wall_east: Wall · East
+surface.wall_north: Wall · North
+surface.wall_south: Wall · South
+surface.wall_west: Wall · West
+update.applying: "Downloading AppUpdate.zip & verifying SHA-256 (user projects and 3D models are preserved)…"
+update.available: "Update available: v%{latest} (current v%{current})"
+update.checking: Checking GitHub Releases for updates…
+update.click_check: Click Check for updates to query GitHub Releases.
+update.up_to_date: "Up to date (v%{version})"
+wall.edge.east: Right of plan (+X)
+wall.edge.north: Bottom of plan (+Z)
+wall.edge.south: Top of plan (−Z)
+wall.edge.west: Left of plan (−X)
+workflow.calculators: Calculators
+workflow.calculators_hint: Surface area (m²) and tile layout calculators
+workflow.decorate: Decorate
+workflow.decorate_hint: "Paint floors, walls, and ceilings"
+workflow.export: Export
+workflow.export_hint: Generate a printable PDF of the plan
+workflow.furnish: Furnish
+workflow.furnish_hint: Place and arrange furniture
+workflow.journey: Journey
+workflow.journey_hint: Walk through the project in first person
+workflow.layout: Layout
+workflow.layout_hint: Edit walls and room geometry
+workflow.project: Project
+workflow.project_hint: Import a floor plan or open a saved project
