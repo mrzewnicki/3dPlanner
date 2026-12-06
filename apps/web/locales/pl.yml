@@ -293,7 +293,7 @@ dialog.this_project: ten projekt
 dialog.update_package: "Pakiet aktualizacji: %{asset}"
 dialog.update_saved_at: "Zapisana paczka: %{path}"
 dialog.updates_guarantee: "Gwarancja: Aktualizacje zastępują tylko binaria i skrypty w `app/`. Zapisane projekty (`data/projects`, `data/server-projects`), wygenerowane modele GLB (`data/assets/uploads/furniture-assets`) oraz wagi AI (`models/`) nigdy nie są nadpisywane."
-dialog.updates_title: Aktualizacje aplikacji (GitHub Releases)
+dialog.updates_title: Aktualizacje aplikacji · GitHub Releases
 dialog.view_on_github: Zobacz na GitHub
 export.file: "Plik: %{name}"
 export.furniture_n: "Egzemplarze mebli: %{n}"
